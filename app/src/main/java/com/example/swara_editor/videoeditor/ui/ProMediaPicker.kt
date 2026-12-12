@@ -36,3 +36,29 @@ fun rememberProMediaPicker(onMediaSelected: (List<Uri>) -> Unit): () -> Unit {
         }
     }
 }
+
+@Composable
+fun rememberAudioFilePicker(onAudioSelected: (List<Uri>) -> Unit): () -> Unit {
+    val context = LocalContext.current
+    val launcher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetMultipleContents(),
+        onResult = { uris ->
+            uris.forEach { uri ->
+                try {
+                    context.contentResolver.takePersistableUriPermission(
+                        uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                } catch (_: Exception) {
+                }
+            }
+            onAudioSelected(uris)
+        }
+    )
+
+    return remember {
+        {
+            launcher.launch("audio/*")
+        }
+    }
+}

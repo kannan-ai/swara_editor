@@ -801,8 +801,8 @@ fun VideoEditorStandalone(
         Toast.makeText(context, "Added ${uris.size} media items", Toast.LENGTH_SHORT).show()
     }
 
-    val audioPicker = rememberProMediaPicker { uris ->
-        if (uris.isEmpty()) return@rememberProMediaPicker
+    val audioPicker = rememberAudioFilePicker { uris ->
+        if (uris.isEmpty()) return@rememberAudioFilePicker
 
         saveSnapshot()
         val audioAssets = uris.map { uri ->
