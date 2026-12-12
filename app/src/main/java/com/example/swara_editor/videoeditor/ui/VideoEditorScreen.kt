@@ -55,6 +55,7 @@ import com.example.swara_editor.videoeditor.models.KeyframePoint
 import com.example.swara_editor.videoeditor.models.KeyframeTrack
 import com.example.swara_editor.videoeditor.models.MaskSettings
 import com.example.swara_editor.videoeditor.models.MaskType
+import com.example.swara_editor.videoeditor.models.Resolution
 import com.example.swara_editor.videoeditor.models.ScaleMode
 import com.example.swara_editor.videoeditor.models.SpeedCurvePoint
 import com.example.swara_editor.videoeditor.models.SpeedCurvePreset
@@ -70,6 +71,7 @@ import com.example.swara_editor.videoeditor.models.TextWordArtStyle
 import com.example.swara_editor.videoeditor.models.TimedTextOverlay
 import com.example.swara_editor.videoeditor.models.VideoLayer
 import com.example.swara_editor.videoeditor.models.VideoProject
+import com.example.swara_editor.videoeditor.utils.ExportQuality
 import com.example.swara_editor.videoeditor.utils.MediaProcessor
 import com.example.swara_editor.videoeditor.utils.VideoExportManager
 import android.graphics.Bitmap
@@ -85,7 +87,12 @@ import kotlin.math.abs
 import kotlin.time.Duration.Companion.milliseconds
 
 @UnstableApi
-fun buildCanvasEffects(canvasSettings: CanvasSettings): List<Effect> {
+fun buildCanvasEffects(
+    canvasSettings: CanvasSettings,
+    resolution: Resolution = Resolution.R_1080P,
+    sourceWidth: Int = 1920,
+    sourceHeight: Int = 1080
+): List<Effect> {
     val effects = mutableListOf<Effect>()
 
     val layoutIntent = if (canvasSettings.scaleMode == ScaleMode.FILL) {
@@ -94,47 +101,54 @@ fun buildCanvasEffects(canvasSettings: CanvasSettings): List<Effect> {
         Presentation.LAYOUT_SCALE_TO_FIT
     }
 
-    when (canvasSettings.targetRatio) {
+    val baseDimension = when (resolution) {
+        Resolution.R_720P -> 720
+        Resolution.R_1080P -> 1080
+        Resolution.R_4K -> 2160
+    }
+
+    val (targetW, targetH) = when (canvasSettings.targetRatio) {
         CanvasAspectRatio.PORTRAIT_9_16 -> {
-            effects.add(
-                Presentation.createForWidthAndHeight(
-                    1080,
-                    1920,
-                    layoutIntent
-                )
-            )
+            val w = baseDimension
+            val h = (baseDimension * 16) / 9
+            w to h
         }
         CanvasAspectRatio.LANDSCAPE_16_9 -> {
-            effects.add(
-                Presentation.createForWidthAndHeight(
-                    1920,
-                    1080,
-                    layoutIntent
-                )
-            )
+            val h = baseDimension
+            val w = (baseDimension * 16) / 9
+            w to h
         }
         CanvasAspectRatio.SQUARE_1_1 -> {
-            effects.add(
-                Presentation.createForWidthAndHeight(
-                    1080,
-                    1080,
-                    layoutIntent
-                )
-            )
+            baseDimension to baseDimension
         }
         CanvasAspectRatio.PORTRAIT_4_5 -> {
-            effects.add(
-                Presentation.createForWidthAndHeight(
-                    1080,
-                    1350,
-                    layoutIntent
-                )
-            )
+            val w = baseDimension
+            val h = (baseDimension * 5) / 4
+            w to h
         }
         CanvasAspectRatio.ORIGINAL -> {
-            // Passthrough
+            val srcW = if (sourceWidth > 0) sourceWidth else 1920
+            val srcH = if (sourceHeight > 0) sourceHeight else 1080
+
+            val scaleFactor = if (srcW >= srcH) {
+                baseDimension.toFloat() / srcH.toFloat()
+            } else {
+                baseDimension.toFloat() / srcW.toFloat()
+            }
+
+            val w = (srcW * scaleFactor).toInt().coerceAtLeast(2) and 1.inv()
+            val h = (srcH * scaleFactor).toInt().coerceAtLeast(2) and 1.inv()
+            w to h
         }
     }
+
+    effects.add(
+        Presentation.createForWidthAndHeight(
+            targetW,
+            targetH,
+            layoutIntent
+        )
+    )
 
     return effects
 }
@@ -721,7 +735,18 @@ fun VideoEditorStandalone(
                 isExporting = true
                 val outputFile = File(context.cacheDir, "Swara_Export_${System.currentTimeMillis()}.mp4")
                 
-                val canvasVideoEffects = buildCanvasEffects(project.canvasSettings)
+                val primaryAsset = project.assets.firstOrNull { it.type != AssetType.AUDIO } ?: project.assets.firstOrNull()
+                val resolution = when (quality) {
+                    ExportQuality.SD_480P, ExportQuality.HD_720P -> Resolution.R_720P
+                    ExportQuality.FHD_1080P, ExportQuality.QHD_2K -> Resolution.R_1080P
+                    ExportQuality.UHD_4K -> Resolution.R_4K
+                }
+                val canvasVideoEffects = buildCanvasEffects(
+                    canvasSettings = project.canvasSettings,
+                    resolution = resolution,
+                    sourceWidth = primaryAsset?.width ?: 1920,
+                    sourceHeight = primaryAsset?.height ?: 1080
+                )
                 val items = project.layers.map { layer ->
                     val asset = project.assets.find { it.id == layer.assetId }
                     val clippingConfig = MediaItem.ClippingConfiguration.Builder()
