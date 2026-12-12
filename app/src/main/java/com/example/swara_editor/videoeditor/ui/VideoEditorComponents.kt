@@ -74,6 +74,7 @@ import com.example.swara_editor.videoeditor.models.KeyframePoint
 import com.example.swara_editor.videoeditor.models.KeyframeTrack
 import com.example.swara_editor.videoeditor.models.MaskSettings
 import com.example.swara_editor.videoeditor.models.MaskType
+import com.example.swara_editor.videoeditor.models.ScaleMode
 import com.example.swara_editor.videoeditor.models.SpeedCurvePoint
 import com.example.swara_editor.videoeditor.models.SpeedCurvePreset
 import com.example.swara_editor.videoeditor.models.SubtitleWord
@@ -156,24 +157,37 @@ fun VideoPreviewStage(
     project: VideoProject,
     modifier: Modifier = Modifier
 ) {
-    Box(
+    val primaryAsset = project.assets.firstOrNull { it.type != AssetType.AUDIO } ?: project.assets.firstOrNull()
+    val effectiveRatio = canvasSettings.targetRatio.getEffectiveRatio(
+        primaryAsset?.width ?: 1920,
+        primaryAsset?.height ?: 1080
+    )
+
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .background(Color.Black),
         contentAlignment = Alignment.Center
     ) {
-        val canvasModifier = if (canvasSettings.targetRatio.ratio > 0f) {
-            Modifier
-                .fillMaxWidth()
-                .aspectRatio(canvasSettings.targetRatio.ratio)
+        val maxW = maxWidth
+        val maxH = maxHeight
+
+        val containerRatio = if (maxH > 0.dp) (maxW / maxH) else 1f
+
+        val (canvasW, canvasH) = if (containerRatio > effectiveRatio) {
+            val h = maxH
+            val w = maxH * effectiveRatio
+            w to h
         } else {
-            Modifier
-                .fillMaxWidth()
-                .fillMaxHeight()
+            val w = maxW
+            val h = maxW / effectiveRatio
+            w to h
         }
 
         Box(
-            modifier = canvasModifier
+            modifier = Modifier
+                .width(canvasW)
+                .height(canvasH)
                 .clipToBounds()
                 .background(Color(0xFF0F0F0F)),
             contentAlignment = Alignment.Center
@@ -196,25 +210,23 @@ fun VideoPreviewStage(
             }
 
             // 2. Foreground Video Surface (Main Sharp Video)
+            val foregroundResizeMode = if (canvasSettings.scaleMode == ScaleMode.FIT) {
+                AspectRatioFrameLayout.RESIZE_MODE_FIT
+            } else {
+                AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+            }
+
             AndroidView(
                 factory = { ctx ->
                     PlayerView(ctx).apply {
                         player = exoPlayer
                         useController = true
-                        resizeMode = if (canvasSettings.targetRatio == CanvasAspectRatio.ORIGINAL) {
-                            AspectRatioFrameLayout.RESIZE_MODE_FIT
-                        } else {
-                            AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                        }
+                        resizeMode = foregroundResizeMode
                         (videoSurfaceView as? SurfaceView)?.setZOrderMediaOverlay(true)
                     }
                 },
                 update = { playerView ->
-                    playerView.resizeMode = if (canvasSettings.targetRatio == CanvasAspectRatio.ORIGINAL) {
-                        AspectRatioFrameLayout.RESIZE_MODE_FIT
-                    } else {
-                        AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                    }
+                    playerView.resizeMode = foregroundResizeMode
                 },
                 modifier = Modifier.fillMaxSize()
             )
@@ -1742,9 +1754,9 @@ fun PropertyPanel(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(bottom = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Text("Canvas Aspect Ratio & Framing", style = MaterialTheme.typography.bodySmall)
+                        Text("Aspect Ratio", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
 
                         LazyRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1755,7 +1767,23 @@ fun PropertyPanel(
                                 FilterChip(
                                     selected = isSelected,
                                     onClick = { onUpdateCanvasSettings(settings.copy(targetRatio = ratio)) },
-                                    label = { Text("${ratio.label} (${ratio.description})", style = MaterialTheme.typography.labelSmall) }
+                                    label = { Text(ratio.label, style = MaterialTheme.typography.labelSmall) }
+                                )
+                            }
+                        }
+
+                        Text("Scaling Mode", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            ScaleMode.entries.forEach { mode ->
+                                val isSelected = settings.scaleMode == mode
+                                FilterChip(
+                                    selected = isSelected,
+                                    onClick = { onUpdateCanvasSettings(settings.copy(scaleMode = mode)) },
+                                    label = { Text(mode.displayName, style = MaterialTheme.typography.labelSmall) }
                                 )
                             }
                         }

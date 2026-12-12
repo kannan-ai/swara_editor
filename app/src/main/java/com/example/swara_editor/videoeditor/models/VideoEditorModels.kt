@@ -83,6 +83,12 @@ enum class TextWordArtStyle {
 }
 
 @Serializable
+enum class ScaleMode(val displayName: String) {
+    FIT("Fit (Show All)"),
+    FILL("Fill (Crop Excess)")
+}
+
+@Serializable
 enum class CanvasAspectRatio(
     val label: String,
     val ratio: Float,
@@ -92,12 +98,25 @@ enum class CanvasAspectRatio(
     PORTRAIT_9_16("9:16", 9f / 16f, "Stories / Shorts / Reels"),
     LANDSCAPE_16_9("16:9", 16f / 9f, "Standard Widescreen"),
     SQUARE_1_1("1:1", 1f, "Feed Post"),
-    PORTRAIT_4_5("4:5", 4f / 5f, "Portrait Feed")
+    PORTRAIT_4_5("4:5", 4f / 5f, "Portrait Feed");
+
+    fun getEffectiveRatio(sourceWidth: Int = 1920, sourceHeight: Int = 1080): Float {
+        return if (this == ORIGINAL) {
+            if (sourceWidth > 0 && sourceHeight > 0) {
+                sourceWidth.toFloat() / sourceHeight.toFloat()
+            } else {
+                16f / 9f
+            }
+        } else {
+            this.ratio
+        }
+    }
 }
 
 @Serializable
 data class CanvasSettings(
     val targetRatio: CanvasAspectRatio = CanvasAspectRatio.PORTRAIT_9_16,
+    val scaleMode: ScaleMode = ScaleMode.FIT,
     val enableBackgroundBlur: Boolean = true,
     val blurRadius: Float = 25f,
     val showSafeZoneGuide: Boolean = false

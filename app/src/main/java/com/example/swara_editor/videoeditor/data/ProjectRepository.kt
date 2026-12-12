@@ -72,6 +72,15 @@ class ProjectRepository(private val context: Context) {
                     })
                 }
                 put("textOverlays", textArr)
+
+                val canvasObj = JSONObject().apply {
+                    put("targetRatio", project.canvasSettings.targetRatio.name)
+                    put("scaleMode", project.canvasSettings.scaleMode.name)
+                    put("enableBackgroundBlur", project.canvasSettings.enableBackgroundBlur)
+                    put("blurRadius", project.canvasSettings.blurRadius.toDouble())
+                    put("showSafeZoneGuide", project.canvasSettings.showSafeZoneGuide)
+                }
+                put("canvasSettings", canvasObj)
             }
             file.writeText(json.toString(2))
         } catch (e: Exception) {
@@ -188,12 +197,26 @@ class ProjectRepository(private val context: Context) {
             )
         }
 
+        val canvasObj = json.optJSONObject("canvasSettings")
+        val targetRatio = runCatching { CanvasAspectRatio.valueOf(canvasObj?.optString("targetRatio", "PORTRAIT_9_16") ?: "PORTRAIT_9_16") }.getOrDefault(CanvasAspectRatio.PORTRAIT_9_16)
+        val scaleMode = runCatching { ScaleMode.valueOf(canvasObj?.optString("scaleMode", "FIT") ?: "FIT") }.getOrDefault(ScaleMode.FIT)
+        val enableBlur = canvasObj?.optBoolean("enableBackgroundBlur", true) ?: true
+        val showGuide = canvasObj?.optBoolean("showSafeZoneGuide", false) ?: false
+
+        val canvasSettings = CanvasSettings(
+            targetRatio = targetRatio,
+            scaleMode = scaleMode,
+            enableBackgroundBlur = enableBlur,
+            showSafeZoneGuide = showGuide
+        )
+
         return VideoProject(
             id = id,
             name = name,
             assets = assetsList,
             layers = layersList,
             textOverlays = textList,
+            canvasSettings = canvasSettings,
             durationMs = durationMs,
             coverUri = coverUri
         )

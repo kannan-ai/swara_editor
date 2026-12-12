@@ -55,6 +55,7 @@ import com.example.swara_editor.videoeditor.models.KeyframePoint
 import com.example.swara_editor.videoeditor.models.KeyframeTrack
 import com.example.swara_editor.videoeditor.models.MaskSettings
 import com.example.swara_editor.videoeditor.models.MaskType
+import com.example.swara_editor.videoeditor.models.ScaleMode
 import com.example.swara_editor.videoeditor.models.SpeedCurvePoint
 import com.example.swara_editor.videoeditor.models.SpeedCurvePreset
 import com.example.swara_editor.videoeditor.models.TransitionType
@@ -87,13 +88,19 @@ import kotlin.time.Duration.Companion.milliseconds
 fun buildCanvasEffects(canvasSettings: CanvasSettings): List<Effect> {
     val effects = mutableListOf<Effect>()
 
+    val layoutIntent = if (canvasSettings.scaleMode == ScaleMode.FILL) {
+        Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP
+    } else {
+        Presentation.LAYOUT_SCALE_TO_FIT
+    }
+
     when (canvasSettings.targetRatio) {
         CanvasAspectRatio.PORTRAIT_9_16 -> {
             effects.add(
                 Presentation.createForWidthAndHeight(
                     1080,
                     1920,
-                    Presentation.LAYOUT_SCALE_TO_FIT
+                    layoutIntent
                 )
             )
         }
@@ -102,7 +109,7 @@ fun buildCanvasEffects(canvasSettings: CanvasSettings): List<Effect> {
                 Presentation.createForWidthAndHeight(
                     1920,
                     1080,
-                    Presentation.LAYOUT_SCALE_TO_FIT
+                    layoutIntent
                 )
             )
         }
@@ -111,7 +118,7 @@ fun buildCanvasEffects(canvasSettings: CanvasSettings): List<Effect> {
                 Presentation.createForWidthAndHeight(
                     1080,
                     1080,
-                    Presentation.LAYOUT_SCALE_TO_FIT
+                    layoutIntent
                 )
             )
         }
@@ -120,7 +127,7 @@ fun buildCanvasEffects(canvasSettings: CanvasSettings): List<Effect> {
                 Presentation.createForWidthAndHeight(
                     1080,
                     1350,
-                    Presentation.LAYOUT_SCALE_TO_FIT
+                    layoutIntent
                 )
             )
         }
@@ -637,6 +644,7 @@ fun VideoEditorStandalone(
             val mimeType = context.contentResolver.getType(uri)
             val isImage = mimeType?.startsWith("image") == true
             val duration = if (isImage) 3000L else MediaProcessor.calculateDuration(context, uri)
+            val (dimsW, dimsH) = MediaProcessor.extractMediaDimensions(context, uri)
             
             ProjectAsset(
                 id = UUID.randomUUID().toString(),
@@ -644,8 +652,8 @@ fun VideoEditorStandalone(
                 name = uri.lastPathSegment ?: "Media",
                 type = if (isImage) AssetType.IMAGE else AssetType.VIDEO,
                 durationMs = duration,
-                width = 1920,
-                height = 1080
+                width = dimsW,
+                height = dimsH
             )
         }
 

@@ -58,6 +58,67 @@ object VideoExportEngine {
 }
 
 object MediaProcessor {
+    fun extractMediaDimensions(context: Context, uri: Uri): Pair<Int, Int> {
+        val mimeType = context.contentResolver.getType(uri)
+        if (mimeType?.startsWith("image") == true) {
+            try {
+                val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    BitmapFactory.decodeStream(stream, null, options)
+                }
+                var w = if (options.outWidth > 0) options.outWidth else 1920
+                var h = if (options.outHeight > 0) options.outHeight else 1080
+
+                val orientationInt: Int = context.contentResolver.openInputStream(uri)?.use { stream ->
+                    try {
+                        val exif = ExifInterface(stream)
+                        exif.getAttributeInt(
+                            ExifInterface.TAG_ORIENTATION,
+                            ExifInterface.ORIENTATION_NORMAL
+                        )
+                    } catch (_: Exception) {
+                        ExifInterface.ORIENTATION_NORMAL
+                    }
+                } ?: ExifInterface.ORIENTATION_NORMAL
+
+                if (orientationInt == ExifInterface.ORIENTATION_ROTATE_90 ||
+                    orientationInt == ExifInterface.ORIENTATION_ROTATE_270) {
+                    val temp = w
+                    w = h
+                    h = temp
+                }
+                return Pair(w, h)
+            } catch (e: Exception) {
+                return Pair(1920, 1080)
+            }
+        } else {
+            val retriever = MediaMetadataRetriever()
+            return try {
+                retriever.setDataSource(context, uri)
+                val widthStr = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
+                val heightStr = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+                val rotationStr = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)
+
+                var w = widthStr?.toIntOrNull() ?: 1920
+                var h = heightStr?.toIntOrNull() ?: 1080
+                val rotation = rotationStr?.toIntOrNull() ?: 0
+
+                if (rotation == 90 || rotation == 270) {
+                    val temp = w
+                    w = h
+                    h = temp
+                }
+                Pair(w, h)
+            } catch (e: Exception) {
+                Pair(1920, 1080)
+            } finally {
+                try {
+                    retriever.release()
+                } catch (_: Exception) {}
+            }
+        }
+    }
+
     fun calculateDuration(context: Context, uri: Uri): Long {
         val retriever = MediaMetadataRetriever()
         return try {

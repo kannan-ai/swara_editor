@@ -121,6 +121,7 @@ class MainActivity : ComponentActivity() {
                                     val mimeType = applicationContext.contentResolver.getType(uri)
                                     val isImage = mimeType?.startsWith("image") == true
                                     val duration = if (isImage) 3000L else MediaProcessor.calculateDuration(applicationContext, uri)
+                                    val (dimsW, dimsH) = MediaProcessor.extractMediaDimensions(applicationContext, uri)
 
                                     ProjectAsset(
                                         id = UUID.randomUUID().toString(),
@@ -128,8 +129,8 @@ class MainActivity : ComponentActivity() {
                                         name = uri.lastPathSegment ?: "Media",
                                         type = if (isImage) AssetType.IMAGE else AssetType.VIDEO,
                                         durationMs = duration,
-                                        width = 1920,
-                                        height = 1080
+                                        width = dimsW,
+                                        height = dimsH
                                     )
                                 }
 
