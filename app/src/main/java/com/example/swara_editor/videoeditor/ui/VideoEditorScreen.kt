@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -236,6 +237,14 @@ fun VideoEditorStandalone(
     var selectedFilter by remember { mutableStateOf(FilterType.NORMAL) }
     var isGeneratingCaptions by remember { mutableStateOf(false) }
     val timelineScaleState = remember { TimelineScaleState() }
+
+    val configuration = LocalConfiguration.current
+    val screenHeightDp = configuration.screenHeightDp
+    val isCompactScreen = screenHeightDp < 680
+
+    val timelineHeight = if (isCompactScreen) 115.dp else 135.dp
+    val propertyPanelHeight = if (isCompactScreen) 190.dp else 225.dp
+    val controlPanelHeight = if (isCompactScreen) 54.dp else 64.dp
 
     // Export Sheet & Manager State
     var showExportSheet by remember { mutableStateOf(false) }
@@ -895,6 +904,7 @@ fun VideoEditorStandalone(
                 .padding(innerPadding)
                 .fillMaxSize()
                 .background(Color.Black)
+                .imePadding()
         ) {
             // 2. Video Preview Stage (Must take all available vertical space)
             Box(
@@ -929,6 +939,7 @@ fun VideoEditorStandalone(
                         selectedLayerId = selectedLayerId,
                         selectedFilter = selectedFilter,
                         activeTransitionPair = activeTransitionPair,
+                        panelHeight = propertyPanelHeight,
                         onFilterSelected = { filter -> applyFilter(filter) },
                         onAddText = { text, style -> addTextOverlay(text, style) },
                         onUpdateTextOverlay = { id, text, style -> updateTextOverlay(id, text, style) },
@@ -985,7 +996,7 @@ fun VideoEditorStandalone(
                 },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(140.dp)
+                    .height(timelineHeight)
             )
 
             // 5. Bottom Navigation Bar (Anchored at the bottom edge)
@@ -1003,7 +1014,7 @@ fun VideoEditorStandalone(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .height(64.dp)
+                    .height(controlPanelHeight)
                     .background(Color(0xFF141414))
             )
         }

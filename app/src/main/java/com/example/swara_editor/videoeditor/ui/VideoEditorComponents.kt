@@ -1482,6 +1482,7 @@ fun PropertyPanel(
     selectedLayerId: String?,
     selectedFilter: FilterType,
     activeTransitionPair: Pair<String, String>? = null,
+    panelHeight: Dp = 225.dp,
     onFilterSelected: (FilterType) -> Unit,
     onAddText: (String, TextWordArtStyle) -> Unit,
     onUpdateTextOverlay: (id: String, text: String, style: TextWordArtStyle) -> Unit = { _, _, _ -> },
@@ -1515,7 +1516,7 @@ fun PropertyPanel(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .height(230.dp),
+            .height(panelHeight),
         color = MaterialTheme.colorScheme.secondaryContainer
     ) {
         Column(
