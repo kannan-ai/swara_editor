@@ -133,12 +133,14 @@ fun calculateCanvasPixelDimensions(
                 baseDimension.toFloat() / srcW.toFloat()
             }
 
-            val w = (srcW * scaleFactor).toInt().coerceAtLeast(2) and 1.inv()
-            val h = (srcH * scaleFactor).toInt().coerceAtLeast(2) and 1.inv()
+            val w = (srcW * scaleFactor).toInt()
+            val h = (srcH * scaleFactor).toInt()
             w to h
         }
     }
-    return (targetW and 1.inv().coerceAtLeast(2)) to (targetH and 1.inv().coerceAtLeast(2))
+    val finalWidth = targetW.coerceAtLeast(2) and 1.inv()
+    val finalHeight = targetH.coerceAtLeast(2) and 1.inv()
+    return finalWidth to finalHeight
 }
 
 @UnstableApi
@@ -429,33 +431,58 @@ fun VideoEditorStandalone(
     }
 
     fun splitCurrentClip() {
-        val selectedId = selectedLayerId ?: project.layers.firstOrNull()?.id ?: run {
-            Toast.makeText(context, "No clip selected to split", Toast.LENGTH_SHORT).show()
+        val splitGlobalTime = currentTimeMs
+        val currentBounds = GlobalTimeEngine.getClipBounds(project)
+        val activeBound = currentBounds.find { splitGlobalTime > it.globalStartMs && splitGlobalTime < it.globalEndMs }
+            ?: currentBounds.find { it.layerId == selectedLayerId && splitGlobalTime in it.globalStartMs..it.globalEndMs }
+
+        if (activeBound == null) {
+            Toast.makeText(context, "Move playhead inside clip to split", Toast.LENGTH_SHORT).show()
             return
         }
-        val clip = project.layers.find { it.id == selectedId } ?: return
-        val splitTime = exoPlayer.currentPosition
 
-        if (splitTime <= clip.startTimeMs || splitTime >= clip.startTimeMs + clip.durationMs) {
+        val clip = project.layers.find { it.id == activeBound.layerId } ?: return
+        val globalStart = activeBound.globalStartMs
+        val globalEnd = activeBound.globalEndMs
+
+        if (splitGlobalTime <= globalStart + 50L || splitGlobalTime >= globalEnd - 50L) {
             Toast.makeText(context, "Move playhead inside clip to split", Toast.LENGTH_SHORT).show()
             return
         }
 
         saveSnapshot()
-        val duration1 = splitTime - clip.startTimeMs
+        val duration1 = splitGlobalTime - globalStart
         val duration2 = clip.durationMs - duration1
 
-        val part1 = clip.copy(id = UUID.randomUUID().toString(), durationMs = duration1)
-        val part2 = clip.copy(id = UUID.randomUUID().toString(), startTimeMs = splitTime, durationMs = duration2, startOffsetMs = clip.startOffsetMs + duration1)
+        val part1 = clip.copy(
+            id = UUID.randomUUID().toString(),
+            durationMs = duration1
+        )
+        val part2 = clip.copy(
+            id = UUID.randomUUID().toString(),
+            startTimeMs = splitGlobalTime,
+            durationMs = duration2,
+            startOffsetMs = clip.startOffsetMs + duration1
+        )
 
-        val index = project.layers.indexOf(clip)
-        val newLayers = project.layers.toMutableList().apply {
-            removeAt(index)
-            add(index, part2)
-            add(index, part1)
+        val clipIndex = project.layers.indexOfFirst { it.id == clip.id }
+        if (clipIndex < 0) return
+
+        val mutableLayers = project.layers.toMutableList()
+        mutableLayers.removeAt(clipIndex)
+        mutableLayers.add(clipIndex, part1)
+        mutableLayers.add(clipIndex + 1, part2)
+
+        var cumulative = 0L
+        val updatedLayers = mutableLayers.map { layer ->
+            val updated = layer.copy(startTimeMs = cumulative)
+            cumulative += layer.durationMs
+            updated
         }
-        project = project.copy(layers = newLayers)
-        Toast.makeText(context, "Clip split successfully", Toast.LENGTH_SHORT).show()
+
+        project = project.copy(layers = updatedLayers)
+        selectedLayerId = part2.id
+        Toast.makeText(context, "Clip split into 2 parts", Toast.LENGTH_SHORT).show()
     }
 
     fun deleteSelectedClip(clipId: String) {
@@ -685,8 +712,11 @@ fun VideoEditorStandalone(
         if (selectedLayerId == null && project.layers.isNotEmpty()) {
             selectedLayerId = project.layers.first().id
         }
+        val visualLayers = GlobalTimeEngine.getVisualLayers(project)
+        val preservedGlobalTime = currentTimeMs
+
         exoPlayer.clearMediaItems()
-        project.layers.forEach { layer ->
+        visualLayers.forEach { layer ->
             project.assets.find { it.id == layer.assetId }?.uri?.let { uri ->
                 val clippingConfig = MediaItem.ClippingConfiguration.Builder()
                     .setStartPositionMs(layer.startOffsetMs)
@@ -699,8 +729,9 @@ fun VideoEditorStandalone(
                 exoPlayer.addMediaItem(mediaItem)
             }
         }
-        if (project.layers.isNotEmpty()) {
+        if (visualLayers.isNotEmpty()) {
             exoPlayer.prepare()
+            seekToGlobalTime(preservedGlobalTime)
         }
     }
 
