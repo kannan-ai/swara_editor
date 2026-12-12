@@ -102,7 +102,26 @@ class TimelineScaleState(
     val maxDpPerSecond: Float = 300f
 ) {
     var dpPerSecond by mutableFloatStateOf(initialDpPerSecond)
-        private set
+
+    fun setScale(value: Float) {
+        dpPerSecond = value.coerceIn(minDpPerSecond, maxDpPerSecond)
+    }
+
+    fun zoomIn() {
+        dpPerSecond = (dpPerSecond * 1.25f).coerceIn(minDpPerSecond, maxDpPerSecond)
+    }
+
+    fun zoomOut() {
+        dpPerSecond = (dpPerSecond / 1.25f).coerceIn(minDpPerSecond, maxDpPerSecond)
+    }
+
+    fun fitToDuration(totalDurationMs: Long, viewportWidthDp: Float = 360f) {
+        val totalSec = totalDurationMs / 1000f
+        if (totalSec > 0f) {
+            val calcDp = viewportWidthDp / totalSec
+            dpPerSecond = calcDp.coerceIn(minDpPerSecond, maxDpPerSecond)
+        }
+    }
 
     fun onZoomGesture(zoomRatio: Float) {
         dpPerSecond = (dpPerSecond * zoomRatio).coerceIn(minDpPerSecond, maxDpPerSecond)
@@ -619,10 +638,10 @@ fun AudioTrackRowScaled(
                     .width(itemWidthDp)
                     .fillMaxHeight()
                     .clip(RoundedCornerShape(6.dp))
-                    .background(if (isSelected) Color(0xFF00796B) else Color(0xFF004D40))
+                    .background(if (isSelected) Color(0xFF005662) else Color(0xFF003840))
                     .border(
                         width = if (isSelected) 2.dp else 1.dp,
-                        color = if (isSelected) Color(0xFFFFCC00) else Color(0xFF009688),
+                        color = if (isSelected) Color(0xFF00E5FF) else Color(0xFF00897B),
                         shape = RoundedCornerShape(6.dp)
                     )
                     .clickable { onSelect(layer.id) }
@@ -633,6 +652,7 @@ fun AudioTrackRowScaled(
                     AudioWaveformCanvas(
                         peaks = peaks,
                         playbackProgress = trackProgress,
+                        barColor = Color(0xFF00E5FF),
                         modifier = Modifier.fillMaxSize()
                     )
                 }
@@ -953,63 +973,206 @@ fun MultiTrackTimeline(
 }
 
 @Composable
+fun PlaybackControlBar(
+    isPlaying: Boolean,
+    currentTimeMs: Long,
+    totalDurationMs: Long,
+    onPlayPauseToggle: () -> Unit,
+    onRewind10: () -> Unit,
+    onForward10: () -> Unit,
+    onSkipPrevious: () -> Unit,
+    onSkipNext: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val formatTime = { ms: Long ->
+        val sec = (ms / 1000).toInt()
+        val min = sec / 60
+        val remainingSec = sec % 60
+        String.format(Locale.US, "%02d:%02d", min, remainingSec)
+    }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onSkipPrevious, modifier = Modifier.size(32.dp)) {
+                Icon(Icons.Default.SkipPrevious, contentDescription = "Start", tint = Color.White)
+            }
+            IconButton(onClick = onRewind10, modifier = Modifier.size(32.dp)) {
+                Icon(Icons.Default.Replay10, contentDescription = "Rewind 10s", tint = Color.White)
+            }
+        }
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = formatTime(currentTimeMs),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = Color.White
+            )
+            Text(
+                text = " / ${formatTime(totalDurationMs)}",
+                style = MaterialTheme.typography.titleMedium,
+                color = Color.Gray
+            )
+        }
+
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onPlayPauseToggle, modifier = Modifier.size(36.dp)) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(CircleShape)
+                        .background(Color.White),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                        contentDescription = "Play/Pause",
+                        tint = Color.Black
+                    )
+                }
+            }
+            IconButton(onClick = onForward10, modifier = Modifier.size(32.dp)) {
+                Icon(Icons.Default.Forward10, contentDescription = "Forward 10s", tint = Color.White)
+            }
+            IconButton(onClick = onSkipNext, modifier = Modifier.size(32.dp)) {
+                Icon(Icons.Default.SkipNext, contentDescription = "End", tint = Color.White)
+            }
+        }
+    }
+}
+
+@Composable
+fun TimelineZoomControlBar(
+    scaleState: TimelineScaleState,
+    totalDurationMs: Long,
+    onFit: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(40.dp)
+            .padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            IconButton(
+                onClick = { scaleState.zoomOut() },
+                modifier = Modifier.size(28.dp)
+            ) {
+                Icon(Icons.Default.ZoomOut, contentDescription = "Zoom Out", tint = Color.LightGray, modifier = Modifier.size(18.dp))
+            }
+
+            Slider(
+                value = scaleState.dpPerSecond,
+                onValueChange = { scaleState.dpPerSecond = it },
+                valueRange = scaleState.minDpPerSecond..scaleState.maxDpPerSecond,
+                modifier = Modifier.width(140.dp)
+            )
+
+            IconButton(
+                onClick = { scaleState.zoomIn() },
+                modifier = Modifier.size(28.dp)
+            ) {
+                Icon(Icons.Default.ZoomIn, contentDescription = "Zoom In", tint = Color.LightGray, modifier = Modifier.size(18.dp))
+            }
+        }
+
+        VerticalDivider(modifier = Modifier.height(20.dp), color = MaterialTheme.colorScheme.outlineVariant)
+
+        OutlinedButton(
+            onClick = onFit,
+            modifier = Modifier.height(30.dp),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+            shape = RoundedCornerShape(6.dp)
+        ) {
+            Icon(Icons.Default.CropFree, contentDescription = null, modifier = Modifier.size(14.dp))
+            Spacer(modifier = Modifier.width(4.dp))
+            Text("Fit", style = MaterialTheme.typography.labelSmall)
+        }
+    }
+}
+
+@Composable
 fun EditControlPanel(
     activeAction: EditorAction?,
     onAction: (EditorAction) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val tools = listOf(
+        EditorAction.EDIT to (Icons.Default.Edit to "Edit"),
+        EditorAction.ADJUST to (Icons.Default.Tune to "Adjust"),
+        EditorAction.FILTER to (Icons.Default.Palette to "Filters"),
+        EditorAction.CANVAS to (Icons.Default.AspectRatio to "Canvas"),
+        EditorAction.TEXT to (Icons.Default.TextFields to "Text"),
+        EditorAction.AUDIO to (Icons.Default.MusicNote to "Audio"),
+        EditorAction.PIP to (Icons.Default.Layers to "PIP"),
+        EditorAction.TRANSITION to (Icons.Default.Transform to "Transitions")
+    )
+
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .height(64.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant
+            .height(68.dp),
+        color = Color(0xFF0D0C15)
     ) {
         Row(
-            modifier = Modifier.fillMaxSize(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
+            modifier = Modifier
+                .fillMaxSize()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            EditorActionButton(
-                Icons.Default.Edit,
-                "Edit",
-                activeAction == EditorAction.EDIT
-            ) { onAction(EditorAction.EDIT) }
-            
-            EditorActionButton(
-                Icons.Default.Tune,
-                "Adjust",
-                activeAction == EditorAction.ADJUST
-            ) { onAction(EditorAction.ADJUST) }
-            
-            EditorActionButton(
-                Icons.Default.Filter,
-                "Filters",
-                activeAction == EditorAction.FILTER
-            ) { onAction(EditorAction.FILTER) }
+            tools.forEach { (action, pair) ->
+                val (icon, label) = pair
+                val isSelected = activeAction == action
 
-            EditorActionButton(
-                Icons.Default.AspectRatio,
-                "Canvas",
-                activeAction == EditorAction.CANVAS
-            ) { onAction(EditorAction.CANVAS) }
-            
-            EditorActionButton(
-                Icons.Default.TextFields,
-                "Text",
-                activeAction == EditorAction.TEXT
-            ) { onAction(EditorAction.TEXT) }
-
-            EditorActionButton(
-                Icons.Default.MusicNote,
-                "Audio",
-                activeAction == EditorAction.AUDIO
-            ) { onAction(EditorAction.AUDIO) }
-
-            EditorActionButton(
-                Icons.Default.Layers,
-                "PIP",
-                activeAction == EditorAction.PIP
-            ) { onAction(EditorAction.PIP) }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (isSelected) Color(0xFF7057C4) else Color.Transparent)
+                        .clickable { onAction(action) }
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = label,
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            fontSize = 11.sp
+                        )
+                    }
+                }
+            }
         }
     }
 }

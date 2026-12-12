@@ -1051,6 +1051,32 @@ fun VideoEditorStandalone(
                 }
             }
 
+            // Playback Control Bar (Below Preview)
+            PlaybackControlBar(
+                isPlaying = exoPlayer.isPlaying,
+                currentTimeMs = currentTimeMs,
+                totalDurationMs = project.durationMs,
+                onPlayPauseToggle = {
+                    if (exoPlayer.isPlaying) {
+                        exoPlayer.pause()
+                    } else {
+                        exoPlayer.play()
+                    }
+                },
+                onRewind10 = {
+                    seekToGlobalTime((currentTimeMs - 10000L).coerceAtLeast(0L))
+                },
+                onForward10 = {
+                    seekToGlobalTime((currentTimeMs + 10000L).coerceAtMost(project.durationMs))
+                },
+                onSkipPrevious = {
+                    seekToGlobalTime(0L)
+                },
+                onSkipNext = {
+                    seekToGlobalTime(project.durationMs)
+                }
+            )
+
             // 3. Middle Action & Property Sub-Panel (Fixed/Wrap Content)
             if (activeAction != null && project.layers.isNotEmpty()) {
                 val action = runCatching { EditorAction.valueOf(activeAction!!) }.getOrNull()
@@ -1118,6 +1144,15 @@ fun VideoEditorStandalone(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(timelineHeight)
+            )
+
+            // Timeline Zoom Controls Bar
+            TimelineZoomControlBar(
+                scaleState = timelineScaleState,
+                totalDurationMs = project.durationMs,
+                onFit = {
+                    timelineScaleState.fitToDuration(project.durationMs)
+                }
             )
 
             // 5. Bottom Navigation Bar (Anchored at the bottom edge)
