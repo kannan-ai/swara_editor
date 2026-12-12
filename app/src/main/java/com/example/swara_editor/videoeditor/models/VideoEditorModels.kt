@@ -100,13 +100,11 @@ enum class CanvasAspectRatio(
     SQUARE_1_1("1:1", 1f, "Feed Post"),
     PORTRAIT_4_5("4:5", 4f / 5f, "Portrait Feed");
 
-    fun getEffectiveRatio(sourceWidth: Int = 1920, sourceHeight: Int = 1080): Float {
+    fun getEffectiveRatio(sourceWidth: Int = 0, sourceHeight: Int = 0): Float {
         return if (this == ORIGINAL) {
-            if (sourceWidth > 0 && sourceHeight > 0) {
-                sourceWidth.toFloat() / sourceHeight.toFloat()
-            } else {
-                16f / 9f
-            }
+            val validW = if (sourceWidth > 0) sourceWidth else 1920
+            val validH = if (sourceHeight > 0) sourceHeight else 1080
+            validW.toFloat() / validH.toFloat()
         } else {
             this.ratio
         }
@@ -133,8 +131,10 @@ data class ExportSettings(
 @Suppress("unused")
 @Serializable
 enum class Resolution(val width: Int, val height: Int) {
+    R_480P(854, 480),
     R_720P(1280, 720),
     R_1080P(1920, 1080),
+    R_2K(2560, 1440),
     R_4K(3840, 2160)
 }
 

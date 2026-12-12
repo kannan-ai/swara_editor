@@ -87,23 +87,17 @@ import kotlin.math.abs
 import kotlin.time.Duration.Companion.milliseconds
 
 @UnstableApi
-fun buildCanvasEffects(
+fun calculateCanvasPixelDimensions(
     canvasSettings: CanvasSettings,
     resolution: Resolution = Resolution.R_1080P,
-    sourceWidth: Int = 1920,
-    sourceHeight: Int = 1080
-): List<Effect> {
-    val effects = mutableListOf<Effect>()
-
-    val layoutIntent = if (canvasSettings.scaleMode == ScaleMode.FILL) {
-        Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP
-    } else {
-        Presentation.LAYOUT_SCALE_TO_FIT
-    }
-
+    sourceWidth: Int = 0,
+    sourceHeight: Int = 0
+): Pair<Int, Int> {
     val baseDimension = when (resolution) {
+        Resolution.R_480P -> 480
         Resolution.R_720P -> 720
         Resolution.R_1080P -> 1080
+        Resolution.R_2K -> 1440
         Resolution.R_4K -> 2160
     }
 
@@ -140,6 +134,24 @@ fun buildCanvasEffects(
             val h = (srcH * scaleFactor).toInt().coerceAtLeast(2) and 1.inv()
             w to h
         }
+    }
+    return (targetW and 1.inv().coerceAtLeast(2)) to (targetH and 1.inv().coerceAtLeast(2))
+}
+
+@UnstableApi
+fun buildCanvasEffects(
+    canvasSettings: CanvasSettings,
+    resolution: Resolution = Resolution.R_1080P,
+    sourceWidth: Int = 0,
+    sourceHeight: Int = 0
+): List<Effect> {
+    val effects = mutableListOf<Effect>()
+    val (targetW, targetH) = calculateCanvasPixelDimensions(canvasSettings, resolution, sourceWidth, sourceHeight)
+
+    val layoutIntent = if (canvasSettings.scaleMode == ScaleMode.FILL) {
+        Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP
+    } else {
+        Presentation.LAYOUT_SCALE_TO_FIT
     }
 
     effects.add(
@@ -736,16 +748,11 @@ fun VideoEditorStandalone(
                 val outputFile = File(context.cacheDir, "Swara_Export_${System.currentTimeMillis()}.mp4")
                 
                 val primaryAsset = project.assets.firstOrNull { it.type != AssetType.AUDIO } ?: project.assets.firstOrNull()
-                val resolution = when (quality) {
-                    ExportQuality.SD_480P, ExportQuality.HD_720P -> Resolution.R_720P
-                    ExportQuality.FHD_1080P, ExportQuality.QHD_2K -> Resolution.R_1080P
-                    ExportQuality.UHD_4K -> Resolution.R_4K
-                }
                 val canvasVideoEffects = buildCanvasEffects(
                     canvasSettings = project.canvasSettings,
-                    resolution = resolution,
-                    sourceWidth = primaryAsset?.width ?: 1920,
-                    sourceHeight = primaryAsset?.height ?: 1080
+                    resolution = quality.toResolution(),
+                    sourceWidth = primaryAsset?.width ?: 0,
+                    sourceHeight = primaryAsset?.height ?: 0
                 )
                 val items = project.layers.map { layer ->
                     val asset = project.assets.find { it.id == layer.assetId }

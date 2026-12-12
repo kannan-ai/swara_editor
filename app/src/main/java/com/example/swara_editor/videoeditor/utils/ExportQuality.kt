@@ -1,5 +1,6 @@
 package com.example.swara_editor.videoeditor.utils
 
+import com.example.swara_editor.videoeditor.models.Resolution
 import java.util.Locale
 
 enum class ExportQuality(
@@ -13,6 +14,14 @@ enum class ExportQuality(
     FHD_1080P("Full HD (1080p)", 1920, 1080, 10_000_000L),
     QHD_2K("2K (1440p)", 2560, 1440, 18_000_000L),
     UHD_4K("4K Ultra HD", 3840, 2160, 35_000_000L);
+
+    fun toResolution(): Resolution = when (this) {
+        SD_480P -> Resolution.R_480P
+        HD_720P -> Resolution.R_720P
+        FHD_1080P -> Resolution.R_1080P
+        QHD_2K -> Resolution.R_2K
+        UHD_4K -> Resolution.R_4K
+    }
 
     fun estimateSizeBytes(durationMs: Long): Long {
         val durationSec = durationMs / 1000f
