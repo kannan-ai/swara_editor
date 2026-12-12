@@ -307,6 +307,7 @@ fun VideoEditorStandalone(
         } else if (exoPlayer.mediaItemCount > 0) {
             exoPlayer.seekTo(0, globalTimeMs.coerceIn(0L, project.durationMs))
         }
+        audioEngine.seekAudioTo(project, globalTimeMs)
     }
 
     // Sync playhead position with ExoPlayer using GlobalTimeEngine

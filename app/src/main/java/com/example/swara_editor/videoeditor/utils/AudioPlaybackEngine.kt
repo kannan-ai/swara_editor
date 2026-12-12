@@ -3,6 +3,7 @@ package com.example.swara_editor.videoeditor.utils
 import android.content.Context
 import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import com.example.swara_editor.videoeditor.models.AssetType
@@ -44,6 +45,21 @@ class AudioPlaybackEngine(private val context: Context) {
 
             val isInsideWindow = currentTimeMs in startMs until endMs
 
+            val player = audioPlayers.getOrPut(layer.id) {
+                ExoPlayer.Builder(context).build().apply {
+                    val clippingConfig = MediaItem.ClippingConfiguration.Builder()
+                        .setStartPositionMs(layer.startOffsetMs)
+                        .setEndPositionMs(layer.startOffsetMs + layer.durationMs)
+                        .build()
+                    val mediaItem = MediaItem.Builder()
+                        .setUri(asset.uri)
+                        .setClippingConfiguration(clippingConfig)
+                        .build()
+                    setMediaItem(mediaItem)
+                    prepare()
+                }
+            }
+
             if (isInsideWindow && isVideoPlaying) {
                 val relativeMs = currentTimeMs - startMs
                 val remainingMs = endMs - currentTimeMs
@@ -58,34 +74,56 @@ class AudioPlaybackEngine(private val context: Context) {
                 }
 
                 val effectiveVolume = (layer.volume * fadeFactor).coerceIn(0f, 1f)
-                val expectedLocalPos = layer.startOffsetMs + relativeMs
-
-                val player = audioPlayers.getOrPut(layer.id) {
-                    ExoPlayer.Builder(context).build().apply {
-                        val clippingConfig = MediaItem.ClippingConfiguration.Builder()
-                            .setStartPositionMs(layer.startOffsetMs)
-                            .setEndPositionMs(layer.startOffsetMs + layer.durationMs)
-                            .build()
-                        val mediaItem = MediaItem.Builder()
-                            .setUri(asset.uri)
-                            .setClippingConfiguration(clippingConfig)
-                            .build()
-                        setMediaItem(mediaItem)
-                        prepare()
-                    }
-                }
-
                 player.volume = effectiveVolume
+
                 if (layer.speed > 0f && abs(player.playbackParameters.speed - layer.speed) > 0.05f) {
                     player.setPlaybackSpeed(layer.speed)
                 }
 
-                if (!player.isPlaying || abs(player.currentPosition - expectedLocalPos) > 150L) {
-                    player.seekTo(expectedLocalPos.coerceIn(0L, layer.durationMs))
-                    player.play()
+                // Correct clipped-window relative position: position 0 in player corresponds to startOffsetMs
+                val expectedClippedPos = relativeMs.coerceIn(0L, durationMs)
+
+                // Only perform seeking/playing when player has completed preparation (STATE_READY)
+                val isReady = player.playbackState == Player.STATE_READY
+                val isBuffering = player.playbackState == Player.STATE_BUFFERING
+
+                if (isReady) {
+                    val drift = abs(player.currentPosition - expectedClippedPos)
+                    if (drift > 200L) {
+                        player.seekTo(expectedClippedPos)
+                    }
+                    if (!player.isPlaying) {
+                        player.play()
+                    }
+                } else if (!isBuffering && player.playbackState == Player.STATE_IDLE) {
+                    player.prepare()
                 }
             } else {
-                audioPlayers[layer.id]?.let { player ->
+                if (player.isPlaying) {
+                    player.pause()
+                }
+            }
+        }
+    }
+
+    fun seekAudioTo(project: VideoProject, globalTimeMs: Long) {
+        val audioLayers = project.layers.filter { layer ->
+            val asset = project.assets.find { it.id == layer.assetId }
+            asset?.type == AssetType.AUDIO
+        }
+
+        audioLayers.forEach { layer ->
+            val startMs = layer.startTimeMs
+            val durationMs = layer.durationMs.coerceAtLeast(1L)
+            val endMs = startMs + durationMs
+
+            val player = audioPlayers[layer.id]
+            if (player != null) {
+                if (globalTimeMs in startMs until endMs) {
+                    val relativeMs = globalTimeMs - startMs
+                    val expectedClippedPos = relativeMs.coerceIn(0L, durationMs)
+                    player.seekTo(expectedClippedPos)
+                } else {
                     if (player.isPlaying) {
                         player.pause()
                     }
