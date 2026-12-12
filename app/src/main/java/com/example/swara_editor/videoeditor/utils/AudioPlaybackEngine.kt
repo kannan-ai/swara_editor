@@ -88,12 +88,16 @@ class AudioPlaybackEngine(private val context: Context) {
                 val isBuffering = player.playbackState == Player.STATE_BUFFERING
 
                 if (isReady) {
-                    val drift = abs(player.currentPosition - expectedClippedPos)
-                    if (drift > 200L) {
-                        player.seekTo(expectedClippedPos)
-                    }
                     if (!player.isPlaying) {
+                        player.seekTo(expectedClippedPos)
                         player.play()
+                    } else {
+                        // Continuous playback: DO NOT call seekTo() for micro-drift!
+                        // Only perform seeking during playback if gross drift exceeds 1500ms (1.5 seconds)
+                        val grossDrift = abs(player.currentPosition - expectedClippedPos)
+                        if (grossDrift > 1500L) {
+                            player.seekTo(expectedClippedPos)
+                        }
                     }
                 } else if (!isBuffering && player.playbackState == Player.STATE_IDLE) {
                     player.prepare()
