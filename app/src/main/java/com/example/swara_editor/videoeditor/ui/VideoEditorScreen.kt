@@ -3,6 +3,7 @@ package com.example.swara_editor.videoeditor.ui
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -235,10 +236,25 @@ fun VideoEditorStandalone(
         onSaveProject(project)
         onClose()
     }
-    var currentTimeMs by remember { mutableLongStateOf(0L) }
-    var selectedLayerId by remember { mutableStateOf<String?>(null) }
+
     var activeAction by remember { mutableStateOf<String?>(null) } // "EDIT", "ADJUST", "FILTER", "TEXT", "AUDIO", "PIP", "TRANSITION"
     var activeTransitionPair by remember { mutableStateOf<Pair<String, String>?>(null) }
+
+    val handleBack = {
+        if (activeAction != null) {
+            activeAction = null
+            activeTransitionPair = null
+        } else {
+            handleClose()
+        }
+    }
+
+    BackHandler {
+        handleBack()
+    }
+
+    var currentTimeMs by remember { mutableLongStateOf(0L) }
+    var selectedLayerId by remember { mutableStateOf<String?>(null) }
     var selectedFilter by remember { mutableStateOf(FilterType.NORMAL) }
     var isGeneratingCaptions by remember { mutableStateOf(false) }
     val timelineScaleState = remember { TimelineScaleState() }
@@ -971,8 +987,8 @@ fun VideoEditorStandalone(
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = handleClose) {
-                        Icon(Icons.Default.Close, contentDescription = "Close")
+                    IconButton(onClick = handleBack) {
+                        Icon(Icons.Default.Close, contentDescription = "Close", tint = Color.White)
                     }
                 },
                 actions = {
