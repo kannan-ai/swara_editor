@@ -87,12 +87,12 @@ class MainActivity : ComponentActivity() {
                     isShowingSettings -> {
                         SettingsScreen(
                             settings = appSettings,
-                            onUpdateTheme = { newTheme ->
-                                settingsRepository.updateTheme(newTheme)
-                                appSettings = settingsRepository.getSettings()
-                            },
                             onUpdateOledEnabled = { oled ->
                                 settingsRepository.updateOledEnabled(oled)
+                                appSettings = settingsRepository.getSettings()
+                            },
+                            onUpdateDefaultResolution = { res ->
+                                settingsRepository.updateDefaultExportResolution(res)
                                 appSettings = settingsRepository.getSettings()
                             },
                             onClose = { isShowingSettings = false }

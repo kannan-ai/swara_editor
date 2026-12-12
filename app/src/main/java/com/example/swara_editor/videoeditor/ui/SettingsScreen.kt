@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import android.util.Log
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -22,12 +23,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.util.UnstableApi
 import com.example.swara_editor.videoeditor.data.AppSettings
-import com.example.swara_editor.videoeditor.data.AppTheme
 import com.example.swara_editor.videoeditor.data.UpdateChecker
 import com.example.swara_editor.videoeditor.data.UpdateInfo
 import com.example.swara_editor.videoeditor.diagnostics.EditorDiagnosticEngine
+import com.example.swara_editor.videoeditor.models.Resolution
 import com.example.swara_editor.videoeditor.utils.ApkSharer
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -35,12 +35,13 @@ import kotlinx.coroutines.launch
 @Composable
 fun SettingsScreen(
     settings: AppSettings,
-    onUpdateTheme: (AppTheme) -> Unit,
     onUpdateOledEnabled: (Boolean) -> Unit,
+    onUpdateDefaultResolution: (Resolution) -> Unit,
     onClose: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val isSystemDark = isSystemInDarkTheme()
     var isRunningDiagnostic by remember { mutableStateOf(false) }
 
     Scaffold(
@@ -67,7 +68,7 @@ fun SettingsScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // SECTION 1: THEMES & APPEARANCE
+            // SECTION A: APPEARANCE & THEME
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
@@ -77,49 +78,57 @@ fun SettingsScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Palette, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Appearance & Theme", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Column {
+                            Text("Appearance & Theme", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text("Follow system theme", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+                        }
                     }
 
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    Text("Theme Mode", style = MaterialTheme.typography.labelMedium)
-                    Spacer(modifier = Modifier.height(6.dp))
-
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        FilterChip(
-                            selected = settings.theme == AppTheme.LIGHT,
-                            onClick = { onUpdateTheme(AppTheme.LIGHT) },
-                            label = { Text("Light") },
-                            leadingIcon = {
-                                if (settings.theme == AppTheme.LIGHT) {
-                                    Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(FilterChipDefaults.IconSize))
-                                } else {
-                                    Icon(Icons.Default.WbSunny, contentDescription = null, modifier = Modifier.size(FilterChipDefaults.IconSize))
-                                }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = if (isSystemDark) Icons.Default.NightsStay else Icons.Default.WbSunny,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column {
+                                Text("System Theme (Android Default)", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    text = if (isSystemDark) "Currently in Dark Mode" else "Currently in Light Mode",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.Gray
+                                )
                             }
-                        )
+                        }
+                    }
+                }
+            }
 
-                        FilterChip(
-                            selected = settings.theme == AppTheme.DARK || settings.theme == AppTheme.OLED,
-                            onClick = { onUpdateTheme(AppTheme.DARK) },
-                            label = { Text("Dark") },
-                            leadingIcon = {
-                                if (settings.theme == AppTheme.DARK || settings.theme == AppTheme.OLED) {
-                                    Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(FilterChipDefaults.IconSize))
-                                } else {
-                                    Icon(Icons.Default.NightsStay, contentDescription = null, modifier = Modifier.size(FilterChipDefaults.IconSize))
-                                }
-                            }
-                        )
+            // SECTION B: OLED DISPLAY
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Brightness2, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column {
+                            Text("OLED Display", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text("Save battery on OLED displays", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+                        }
                     }
 
-                    HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.outlineVariant)
-
-                    // OLED MODE OPTION (Only active if Dark theme is enabled)
-                    val isDarkModeActive = settings.theme == AppTheme.DARK || settings.theme == AppTheme.OLED
+                    Spacer(modifier = Modifier.height(12.dp))
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -131,36 +140,29 @@ fun SettingsScreen(
                                 text = "Pure OLED Black (True Dark)",
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (isDarkModeActive) MaterialTheme.colorScheme.onSurface else Color.Gray
+                                color = if (isSystemDark) MaterialTheme.colorScheme.onSurface else Color.Gray
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = if (isDarkModeActive)
+                                text = if (isSystemDark)
                                     "Turns dark pixels completely off to save battery on OLED displays"
                                 else
-                                    "OLED mode works only when Dark theme is enabled",
+                                    "OLED mode works only when Dark system theme is active",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = Color.Gray
                             )
                         }
 
                         Switch(
-                            checked = settings.isOledEnabled || settings.theme == AppTheme.OLED,
-                            onCheckedChange = { enabled ->
-                                onUpdateOledEnabled(enabled)
-                                if (enabled) {
-                                    onUpdateTheme(AppTheme.OLED)
-                                } else {
-                                    onUpdateTheme(AppTheme.DARK)
-                                }
-                            },
-                            enabled = isDarkModeActive
+                            checked = settings.isOledEnabled,
+                            onCheckedChange = { enabled -> onUpdateOledEnabled(enabled) },
+                            enabled = isSystemDark
                         )
                     }
                 }
             }
 
-            // SECTION 2: EDITOR DEFAULTS
+            // SECTION C: EDITOR DEFAULTS
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
@@ -177,15 +179,31 @@ fun SettingsScreen(
 
                     Text("Default Export Quality", style = MaterialTheme.typography.labelMedium)
                     Spacer(modifier = Modifier.height(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(selected = false, onClick = {}, label = { Text("720p") })
-                        FilterChip(selected = true, onClick = {}, label = { Text("1080p Full HD") })
-                        FilterChip(selected = false, onClick = {}, label = { Text("4K Ultra HD") })
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(
+                            Resolution.R_720P to "720p",
+                            Resolution.R_1080P to "1080p Full HD",
+                            Resolution.R_4K to "4K Ultra HD"
+                        ).forEach { (res, label) ->
+                            val isSelected = settings.defaultExportResolution == res
+                            FilterChip(
+                                selected = isSelected,
+                                onClick = { onUpdateDefaultResolution(res) },
+                                label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                                leadingIcon = if (isSelected) {
+                                    { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(FilterChipDefaults.IconSize)) }
+                                } else null
+                            )
+                        }
                     }
                 }
             }
 
-            // SECTION 3: DIAGNOSTICS & ABOUT
+            // SECTION D: ABOUT & UPDATES
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
@@ -199,7 +217,7 @@ fun SettingsScreen(
                     }
 
                     Spacer(modifier = Modifier.height(8.dp))
-                    Text("Swara Editor Engine v0.0.1", style = MaterialTheme.typography.bodySmall)
+                    Text("Swara Studio Gallery v0.0.1", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
                     Text("Media3 ExoPlayer & Transformer 1.11.0", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
 
                     Spacer(modifier = Modifier.height(12.dp))
