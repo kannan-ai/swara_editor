@@ -62,6 +62,7 @@ import com.example.swara_editor.videoeditor.models.ScaleMode
 import com.example.swara_editor.videoeditor.models.SpeedCurvePoint
 import com.example.swara_editor.videoeditor.models.SpeedCurvePreset
 import com.example.swara_editor.videoeditor.models.TransitionType
+import com.example.swara_editor.videoeditor.utils.AudioPlaybackEngine
 import com.example.swara_editor.videoeditor.utils.AutoCaptionGenerator
 import com.example.swara_editor.videoeditor.utils.CompositingGlEffect
 import com.example.swara_editor.videoeditor.utils.GlobalTimeEngine
@@ -294,6 +295,8 @@ fun VideoEditorStandalone(
         }
     }
 
+    val audioEngine = remember { AudioPlaybackEngine(context) }
+
     fun seekToGlobalTime(globalTimeMs: Long) {
         val currentBounds = GlobalTimeEngine.getClipBounds(project)
         val (targetIndex, localPosMs) = GlobalTimeEngine.globalToLocalTime(globalTimeMs, currentBounds)
@@ -315,6 +318,10 @@ fun VideoEditorStandalone(
                 val currentBounds = GlobalTimeEngine.getClipBounds(project)
                 val globalMs = GlobalTimeEngine.localToGlobalTime(activeIndex, localPos, currentBounds)
                 currentTimeMs = globalMs
+            }
+            audioEngine.syncAudioPlayback(project, currentTimeMs, exoPlayer.isPlaying)
+            if (!exoPlayer.isPlaying) {
+                audioEngine.pauseAllAudio()
             }
             delay(50.milliseconds)
         }
@@ -338,6 +345,7 @@ fun VideoEditorStandalone(
         exoPlayer.addListener(listener)
         onDispose {
             exoPlayer.removeListener(listener)
+            audioEngine.release()
         }
     }
 
@@ -725,11 +733,17 @@ fun VideoEditorStandalone(
         applyGradingToPlayer(exoPlayer, grading)
     }
 
-    LaunchedEffect(project.layers, project.assets) {
-        if (selectedLayerId == null && project.layers.isNotEmpty()) {
-            selectedLayerId = project.layers.first().id
+    val visualLayers = remember(project.layers, project.assets) {
+        GlobalTimeEngine.getVisualLayers(project)
+    }
+    val visualLayerKeys = remember(visualLayers) {
+        visualLayers.map { "${it.id}_${it.assetId}_${it.startOffsetMs}_${it.durationMs}" }
+    }
+
+    LaunchedEffect(visualLayerKeys) {
+        if (selectedLayerId == null && visualLayers.isNotEmpty()) {
+            selectedLayerId = visualLayers.first().id
         }
-        val visualLayers = GlobalTimeEngine.getVisualLayers(project)
         val preservedGlobalTime = currentTimeMs
 
         exoPlayer.clearMediaItems()
@@ -850,7 +864,8 @@ fun VideoEditorStandalone(
                     sourceWidth = primaryAsset?.width ?: 0,
                     sourceHeight = primaryAsset?.height ?: 0
                 )
-                val items = project.layers.map { layer ->
+
+                val visualItems = visualLayers.map { layer ->
                     val asset = project.assets.find { it.id == layer.assetId }
                     val clippingConfig = MediaItem.ClippingConfiguration.Builder()
                         .setStartPositionMs(layer.startOffsetMs)
@@ -869,9 +884,28 @@ fun VideoEditorStandalone(
                         .setEffects(Effects(emptyList(), combinedEffects))
                         .build()
                 }
-                val composition = Composition.Builder(
-                    EditedMediaItemSequence.withAudioAndVideoFrom(items)
-                ).build()
+
+                val visualSequence = EditedMediaItemSequence.withAudioAndVideoFrom(visualItems)
+                val sequences = mutableListOf(visualSequence)
+
+                val audioLayers = GlobalTimeEngine.getAudioLayers(project)
+                audioLayers.forEach { audioLayer ->
+                    val asset = project.assets.find { it.id == audioLayer.assetId }
+                    if (asset?.uri != null) {
+                        val clippingConfig = MediaItem.ClippingConfiguration.Builder()
+                            .setStartPositionMs(audioLayer.startOffsetMs)
+                            .setEndPositionMs(audioLayer.startOffsetMs + audioLayer.durationMs)
+                            .build()
+                        val mediaItem = MediaItem.Builder()
+                            .setUri(asset.uri)
+                            .setClippingConfiguration(clippingConfig)
+                            .build()
+                        val audioEditedItem = EditedMediaItem.Builder(mediaItem).build()
+                        sequences.add(EditedMediaItemSequence.withAudioAndVideoFrom(listOf(audioEditedItem)))
+                    }
+                }
+
+                val composition = Composition.Builder(sequences).build()
 
                 exportManager.exportComposition(
                     composition = composition,
