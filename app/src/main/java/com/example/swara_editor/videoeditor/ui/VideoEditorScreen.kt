@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.Presentation
 import androidx.media3.exoplayer.ExoPlayer
@@ -63,6 +64,7 @@ import com.example.swara_editor.videoeditor.models.SpeedCurvePreset
 import com.example.swara_editor.videoeditor.models.TransitionType
 import com.example.swara_editor.videoeditor.utils.AutoCaptionGenerator
 import com.example.swara_editor.videoeditor.utils.CompositingGlEffect
+import com.example.swara_editor.videoeditor.utils.GlobalTimeEngine
 import com.example.swara_editor.videoeditor.utils.SpeedCurveEngine
 import com.example.swara_editor.videoeditor.utils.applyGradingToPlayer
 import com.example.swara_editor.videoeditor.utils.buildGradingPipeline
@@ -290,13 +292,50 @@ fun VideoEditorStandalone(
         }
     }
 
-    // Sync playhead position with ExoPlayer
-    LaunchedEffect(exoPlayer) {
+    fun seekToGlobalTime(globalTimeMs: Long) {
+        val currentBounds = GlobalTimeEngine.getClipBounds(project)
+        val (targetIndex, localPosMs) = GlobalTimeEngine.globalToLocalTime(globalTimeMs, currentBounds)
+        currentTimeMs = globalTimeMs
+
+        if (exoPlayer.mediaItemCount > targetIndex) {
+            exoPlayer.seekTo(targetIndex, localPosMs)
+        } else if (exoPlayer.mediaItemCount > 0) {
+            exoPlayer.seekTo(0, globalTimeMs.coerceIn(0L, project.durationMs))
+        }
+    }
+
+    // Sync playhead position with ExoPlayer using GlobalTimeEngine
+    LaunchedEffect(exoPlayer, project) {
         while (true) {
             if (exoPlayer.isPlaying) {
-                currentTimeMs = exoPlayer.currentPosition
+                val activeIndex = exoPlayer.currentMediaItemIndex
+                val localPos = exoPlayer.currentPosition
+                val currentBounds = GlobalTimeEngine.getClipBounds(project)
+                val globalMs = GlobalTimeEngine.localToGlobalTime(activeIndex, localPos, currentBounds)
+                currentTimeMs = globalMs
             }
-            delay(100.milliseconds)
+            delay(50.milliseconds)
+        }
+    }
+
+    // Observer for Media3 position discontinuities across multi-clip playlists
+    DisposableEffect(exoPlayer, project) {
+        val listener = object : Player.Listener {
+            override fun onPositionDiscontinuity(
+                oldPosition: Player.PositionInfo,
+                newPosition: Player.PositionInfo,
+                reason: Int
+            ) {
+                val currentBounds = GlobalTimeEngine.getClipBounds(project)
+                val activeIndex = newPosition.mediaItemIndex
+                val localPos = newPosition.positionMs
+                val globalMs = GlobalTimeEngine.localToGlobalTime(activeIndex, localPos, currentBounds)
+                currentTimeMs = globalMs
+            }
+        }
+        exoPlayer.addListener(listener)
+        onDispose {
+            exoPlayer.removeListener(listener)
         }
     }
 
@@ -313,21 +352,21 @@ fun VideoEditorStandalone(
         saveSnapshot()
         selectedFilter = filter
         if (!exoPlayer.isPlaying) {
-            exoPlayer.seekTo(exoPlayer.currentPosition)
+            seekToGlobalTime(currentTimeMs)
         }
         Toast.makeText(context, "Applied filter: ${filter.name}", Toast.LENGTH_SHORT).show()
     }
 
     fun updateBrightness(factor: Float) {
         if (!exoPlayer.isPlaying) {
-            exoPlayer.seekTo(exoPlayer.currentPosition)
+            seekToGlobalTime(currentTimeMs)
         }
         Toast.makeText(context, "Brightness: ${(factor * 100).toInt()}%", Toast.LENGTH_SHORT).show()
     }
 
     fun addTextOverlay(text: String, style: TextWordArtStyle) {
         saveSnapshot()
-        val playheadPos = exoPlayer.currentPosition
+        val playheadPos = currentTimeMs
         val overlayDuration = 3000L
         val newOverlay = TimedTextOverlay(
             id = UUID.randomUUID().toString(),
@@ -968,15 +1007,14 @@ fun VideoEditorStandalone(
                 }
             }
 
-            // 4. Scrollable Multi-Track Timeline (Constrained to fixed height 140.dp)
+            // 4. Scrollable Multi-Track Timeline
             ScrollableTimelineStudio(
                 project = project,
                 currentPositionMs = currentTimeMs,
                 selectedLayerId = selectedLayerId,
                 scaleState = timelineScaleState,
                 onSeekTo = { seekPos ->
-                    currentTimeMs = seekPos
-                    exoPlayer.seekTo(seekPos)
+                    seekToGlobalTime(seekPos)
                 },
                 onClipSelect = { id ->
                     if (selectedLayerId == id) {
