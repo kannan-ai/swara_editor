@@ -398,10 +398,9 @@ fun VideoEditorStandalone(
 
         val targetLayer = updatedLayers.find { it.id == layerId }
         if (targetLayer != null) {
-            exoPlayer.volume = targetLayer.volume
             Toast.makeText(
                 context,
-                if (targetLayer.volume == 0f) "Original audio muted" else "Original audio unmuted",
+                if (targetLayer.volume == 0f) "Layer audio muted" else "Layer audio unmuted",
                 Toast.LENGTH_SHORT
             ).show()
         }
@@ -473,14 +472,22 @@ fun VideoEditorStandalone(
         mutableLayers.add(clipIndex, part1)
         mutableLayers.add(clipIndex + 1, part2)
 
-        var cumulative = 0L
-        val updatedLayers = mutableLayers.map { layer ->
-            val updated = layer.copy(startTimeMs = cumulative)
-            cumulative += layer.durationMs
-            updated
+        val updatedTransitions = project.transitions.map { transition ->
+            when {
+                transition.fromLayerId == clip.id -> transition.copy(fromLayerId = part1.id)
+                transition.toLayerId == clip.id -> transition.copy(toLayerId = part2.id)
+                else -> transition
+            }
         }
 
-        project = project.copy(layers = updatedLayers)
+        val maxDuration = mutableLayers.maxOfOrNull { it.startTimeMs + it.durationMs } ?: 0L
+        val textMaxDuration = project.textOverlays.maxOfOrNull { it.startTimeMs + it.durationMs } ?: 0L
+
+        project = project.copy(
+            layers = mutableLayers,
+            transitions = updatedTransitions,
+            durationMs = maxOf(project.durationMs, maxDuration, textMaxDuration)
+        )
         selectedLayerId = part2.id
         Toast.makeText(context, "Clip split into 2 parts", Toast.LENGTH_SHORT).show()
     }
@@ -490,14 +497,24 @@ fun VideoEditorStandalone(
         val currentLayers = project.layers.toMutableList()
         val currentTextOverlays = project.textOverlays.toMutableList()
 
-        val removedLayer = currentLayers.removeAll { id -> id.id == clipId }
-        val removedText = currentTextOverlays.removeAll { id -> id.id == clipId }
+        val removedLayer = currentLayers.removeAll { it.id == clipId }
+        val removedText = currentTextOverlays.removeAll { it.id == clipId }
 
         if (removedLayer || removedText) {
+            val validTransitions = project.transitions.filterNot { 
+                it.fromLayerId == clipId || it.toLayerId == clipId 
+            }
+
+            val maxLayersEnd = currentLayers.maxOfOrNull { it.startTimeMs + it.durationMs } ?: 0L
+            val maxTextEnd = currentTextOverlays.maxOfOrNull { it.startTimeMs + it.durationMs } ?: 0L
+            val newTotalDuration = maxOf(maxLayersEnd, maxTextEnd)
+
             selectedLayerId = currentLayers.lastOrNull()?.id ?: currentTextOverlays.lastOrNull()?.id
             project = project.copy(
                 layers = currentLayers,
-                textOverlays = currentTextOverlays
+                textOverlays = currentTextOverlays,
+                transitions = validTransitions,
+                durationMs = newTotalDuration
             )
             Toast.makeText(context, "Layer deleted", Toast.LENGTH_SHORT).show()
         }

@@ -3,6 +3,7 @@ package com.example.swara_editor.videoeditor.utils
 import com.example.swara_editor.videoeditor.models.AssetType
 import com.example.swara_editor.videoeditor.models.VideoLayer
 import com.example.swara_editor.videoeditor.models.VideoProject
+import kotlin.math.abs
 
 data class ClipGlobalBounds(
     val layerId: String,
@@ -21,13 +22,19 @@ object GlobalTimeEngine {
         }
     }
 
+    fun getAudioLayers(project: VideoProject): List<VideoLayer> {
+        return project.layers.filter { layer ->
+            val asset = project.assets.find { it.id == layer.assetId }
+            asset?.type == AssetType.AUDIO
+        }
+    }
+
     fun getClipBounds(project: VideoProject): List<ClipGlobalBounds> {
         val boundsList = mutableListOf<ClipGlobalBounds>()
-        var cumulativeMs = 0L
-
         val visualLayers = getVisualLayers(project)
+
         visualLayers.forEachIndexed { index, layer ->
-            val start = cumulativeMs
+            val start = layer.startTimeMs.coerceAtLeast(0L)
             val duration = layer.durationMs.coerceAtLeast(1L)
             val end = start + duration
             boundsList.add(
@@ -39,7 +46,6 @@ object GlobalTimeEngine {
                     globalEndMs = end
                 )
             )
-            cumulativeMs = end
         }
         return boundsList
     }
@@ -79,9 +85,12 @@ object GlobalTimeEngine {
     ): Pair<Int, Long> {
         if (boundsList.isEmpty()) return Pair(0, globalTimeMs.coerceAtLeast(0L))
 
-        val clampedGlobal = globalTimeMs.coerceIn(0L, boundsList.last().globalEndMs)
-        val target = boundsList.find { clampedGlobal in it.globalStartMs until it.globalEndMs }
-            ?: boundsList.last()
+        val maxEndMs = boundsList.maxOfOrNull { it.globalEndMs } ?: 1000L
+        val clampedGlobal = globalTimeMs.coerceIn(0L, maxEndMs)
+
+        val target = boundsList.find { clampedGlobal >= it.globalStartMs && clampedGlobal < it.globalEndMs }
+            ?: boundsList.minByOrNull { abs(clampedGlobal - it.globalStartMs) }
+            ?: boundsList.first()
 
         val localPos = (clampedGlobal - target.globalStartMs).coerceIn(0L, target.durationMs)
         return Pair(target.clipIndex, localPos)
