@@ -3,6 +3,7 @@ package com.example.swara_editor.videoeditor.utils
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
@@ -129,15 +130,23 @@ object VideoExportManager {
                 progressJob?.cancel()
                 progressJob = null
 
-                if (!outputFile.exists() || outputFile.length() <= 0L) {
-                    Log.e(TAG, "Export completed but output file is missing or 0 bytes!")
+                if (_exportState.value.status == ExportStatus.COMPLETED || _exportState.value.status == ExportStatus.CANCELLED) {
+                    return
+                }
+
+                val isFileValid = verifyExportedOutputFile(context, outputFile)
+                if (!isFileValid) {
+                    Log.e(TAG, "Export completed but output file MediaMetadataRetriever verification failed!")
                     activeTransformer = null
                     _exportState.value = ExportStateSnapshot(
                         status = ExportStatus.FAILED,
                         progressPercentage = 0,
-                        statusMessage = "Export failed: Rendered output file is 0-bytes or empty.",
-                        errorMessage = "Empty output file"
+                        statusMessage = "Export failed: Rendered output video file is unreadable or corrupted.",
+                        errorMessage = "Corrupt output file"
                     )
+                    if (outputFile.exists()) {
+                        runCatching { outputFile.delete() }
+                    }
                     return
                 }
 
@@ -243,6 +252,24 @@ object VideoExportManager {
             if (outputFile.exists()) {
                 runCatching { outputFile.delete() }
             }
+        }
+    }
+
+    fun verifyExportedOutputFile(context: Context, outputFile: File): Boolean {
+        if (!outputFile.exists() || outputFile.length() <= 0L) return false
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(outputFile.absolutePath)
+            val hasVideo = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO) != null
+            val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            hasVideo && duration > 0L
+        } catch (e: Exception) {
+            Log.e(TAG, "Output file MediaMetadataRetriever verification failed", e)
+            false
+        } finally {
+            try {
+                retriever.release()
+            } catch (_: Exception) {}
         }
     }
 

@@ -870,7 +870,7 @@ fun VideoEditorStandalone(
             totalDurationMs = calculatedDurationMs,
             onStartExport = { quality ->
                 scope.launch(Dispatchers.IO) {
-                    val validation = ExportValidator.validateProjectForExport(context, project)
+                    val validation = ExportValidator.validateProjectForExport(context, project, quality)
                     if (!validation.isValid) {
                         withContext(Dispatchers.Main) {
                             Toast.makeText(context, validation.errorMessage ?: "Export validation failed.", Toast.LENGTH_LONG).show()
