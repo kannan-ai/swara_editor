@@ -26,6 +26,7 @@ import com.example.swara_editor.videoeditor.ui.ProjectLibraryScreen
 import com.example.swara_editor.videoeditor.ui.SettingsScreen
 import com.example.swara_editor.videoeditor.ui.VideoEditorStandalone
 import com.example.swara_editor.videoeditor.utils.MediaProcessor
+import com.example.swara_editor.videoeditor.utils.VideoExportManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -72,6 +73,23 @@ class MainActivity : ComponentActivity() {
         } else {
             @Suppress("UnspecifiedRegisterReceiverFlag")
             registerReceiver(diagnosticReceiver, filter)
+        }
+
+        // Cleanup abandoned temp export files (>6 hours old) on app launch
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                val cacheFiles = applicationContext.cacheDir.listFiles { _, name ->
+                    name.startsWith("Swara_Export_") && name.endsWith(".mp4")
+                } ?: emptyArray()
+                val now = System.currentTimeMillis()
+                cacheFiles.forEach { file ->
+                    if (now - file.lastModified() > 6 * 3600 * 1000L && !VideoExportManager.isExporting) {
+                        runCatching { file.delete() }
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w("MainActivity", "Temp export cleanup error", e)
+            }
         }
 
         setContent {

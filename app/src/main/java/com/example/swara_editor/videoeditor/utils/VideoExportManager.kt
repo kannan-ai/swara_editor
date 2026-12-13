@@ -255,14 +255,21 @@ object VideoExportManager {
         }
     }
 
-    fun verifyExportedOutputFile(context: Context, outputFile: File): Boolean {
+    fun verifyExportedOutputFile(context: Context, outputFile: File, hasAudioTracks: Boolean = false): Boolean {
         if (!outputFile.exists() || outputFile.length() <= 0L) return false
         val retriever = MediaMetadataRetriever()
         return try {
             retriever.setDataSource(outputFile.absolutePath)
             val hasVideo = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO) != null
             val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
-            hasVideo && duration > 0L
+            val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+            val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+
+            val audioCheck = if (hasAudioTracks) {
+                retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) != null
+            } else true
+
+            hasVideo && duration > 0L && width > 0 && height > 0 && audioCheck
         } catch (e: Exception) {
             Log.e(TAG, "Output file MediaMetadataRetriever verification failed", e)
             false
