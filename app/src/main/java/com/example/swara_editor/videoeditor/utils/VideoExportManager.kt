@@ -2,9 +2,11 @@ package com.example.swara_editor.videoeditor.utils
 
 import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
+import android.util.Log
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.transformer.Composition
@@ -12,114 +14,222 @@ import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
+import com.example.swara_editor.videoeditor.services.VideoExportService
+import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
 import java.io.File
 
+enum class ExportStatus {
+    IDLE,
+    PREPARING,
+    RENDERING,
+    FINALIZING,
+    COMPLETED,
+    FAILED,
+    CANCELLED
+}
+
+data class ExportStateSnapshot(
+    val status: ExportStatus = ExportStatus.IDLE,
+    val progressPercentage: Int = 0,
+    val statusMessage: String = "",
+    val outputUri: Uri? = null,
+    val outputFile: File? = null,
+    val errorMessage: String? = null
+)
+
 @UnstableApi
-class VideoExportManager(private val context: Context) {
+object VideoExportManager {
+    private const val TAG = "VideoExportManager"
 
-    private val _exportProgress = MutableStateFlow(0)
-    val exportProgress: StateFlow<Int> = _exportProgress.asStateFlow()
-
-    private val _isExporting = MutableStateFlow(false)
-    val isExporting: StateFlow<Boolean> = _isExporting.asStateFlow()
+    private val _exportState = MutableStateFlow(ExportStateSnapshot())
+    val exportState: StateFlow<ExportStateSnapshot> = _exportState.asStateFlow()
 
     private var activeTransformer: Transformer? = null
+    private var progressJob: Job? = null
 
-    fun cancelExport() {
+    val isExporting: Boolean
+        get() = _exportState.value.status == ExportStatus.PREPARING ||
+                _exportState.value.status == ExportStatus.RENDERING ||
+                _exportState.value.status == ExportStatus.FINALIZING
+
+    fun cancelExport(context: Context? = null) {
+        if (!isExporting && _exportState.value.status != ExportStatus.PREPARING) return
+
+        _exportState.value = _exportState.value.copy(
+            status = ExportStatus.CANCELLED,
+            statusMessage = "Video export cancelled."
+        )
+
+        progressJob?.cancel()
+        progressJob = null
+
         try {
             activeTransformer?.cancel()
         } catch (e: Exception) {
-            e.printStackTrace()
+            Log.e(TAG, "Error cancelling transformer", e)
         } finally {
             activeTransformer = null
-            _isExporting.value = false
-            _exportProgress.value = 0
+            _exportState.value.outputFile?.let { file ->
+                if (file.exists()) {
+                    runCatching { file.delete() }
+                }
+            }
         }
     }
 
-    fun executeExportWithFallback(
+    fun startExportService(
+        context: Context,
         composition: Composition,
-        outputPath: String,
-        primaryMime: String = MimeTypes.VIDEO_H265,
-        scope: CoroutineScope,
-        onSuccess: () -> Unit = {},
-        onFatalError: (Exception) -> Unit = {}
+        quality: ExportQuality,
+        scope: CoroutineScope
     ) {
-        if (_isExporting.value) {
-            return
+        if (isExporting) return
+
+        val outputFile = File(context.cacheDir, "Swara_Export_${System.currentTimeMillis()}.mp4")
+
+        _exportState.value = ExportStateSnapshot(
+            status = ExportStatus.PREPARING,
+            progressPercentage = 0,
+            statusMessage = "Preparing export...",
+            outputFile = outputFile
+        )
+
+        val serviceIntent = Intent(context, VideoExportService::class.java).apply {
+            putExtra("outputPath", outputFile.absolutePath)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            context.startForegroundService(serviceIntent)
+        } else {
+            context.startService(serviceIntent)
         }
 
-        _isExporting.value = true
-        _exportProgress.value = 0
+        scope.launch(Dispatchers.Main) {
+            executeExportWithFallback(
+                context = context,
+                composition = composition,
+                outputFile = outputFile,
+                primaryMime = MimeTypes.VIDEO_H265,
+                scope = scope
+            )
+        }
+    }
 
+    private fun executeExportWithFallback(
+        context: Context,
+        composition: Composition,
+        outputFile: File,
+        primaryMime: String,
+        scope: CoroutineScope
+    ) {
         val listener = object : Transformer.Listener {
             override fun onCompleted(comp: Composition, result: ExportResult) {
-                _exportProgress.value = 100
-                _isExporting.value = false
-                activeTransformer = null
-                onSuccess()
+                progressJob?.cancel()
+                progressJob = null
+
+                _exportState.value = _exportState.value.copy(
+                    status = ExportStatus.FINALIZING,
+                    progressPercentage = 99,
+                    statusMessage = "Finalizing exported video..."
+                )
+
+                scope.launch(Dispatchers.IO) {
+                    val mediaUri = publishToMediaStore(context, outputFile)
+                    withContext(Dispatchers.Main) {
+                        activeTransformer = null
+                        _exportState.value = ExportStateSnapshot(
+                            status = ExportStatus.COMPLETED,
+                            progressPercentage = 100,
+                            statusMessage = "Video exported successfully!",
+                            outputUri = mediaUri,
+                            outputFile = outputFile
+                        )
+                    }
+                }
             }
 
             override fun onError(comp: Composition, result: ExportResult, exception: ExportException) {
+                progressJob?.cancel()
+                progressJob = null
+
                 val isCodecFailure = exception.errorCode == ExportException.ERROR_CODE_ENCODER_INIT_FAILED ||
                         exception.errorCode == ExportException.ERROR_CODE_DECODER_INIT_FAILED
 
                 if (isCodecFailure && primaryMime == MimeTypes.VIDEO_H265) {
+                    Log.w(TAG, "H.265 encoder failed, retrying with H.264 / AVC fallback...")
                     activeTransformer = null
-                    _isExporting.value = false
-                    // Fallback to standard H.264 / AVC
                     executeExportWithFallback(
+                        context = context,
                         composition = composition,
-                        outputPath = outputPath,
+                        outputFile = outputFile,
                         primaryMime = MimeTypes.VIDEO_H264,
-                        scope = scope,
-                        onSuccess = onSuccess,
-                        onFatalError = onFatalError
+                        scope = scope
                     )
                 } else {
-                    _isExporting.value = false
+                    Log.e(TAG, "Export failed fatally", exception)
                     activeTransformer = null
-                    onFatalError(exception)
+                    _exportState.value = ExportStateSnapshot(
+                        status = ExportStatus.FAILED,
+                        progressPercentage = 0,
+                        statusMessage = "Export failed: ${exception.localizedMessage ?: "Codec Error"}",
+                        errorMessage = exception.localizedMessage ?: "Unknown export error"
+                    )
+                    if (outputFile.exists()) {
+                        runCatching { outputFile.delete() }
+                    }
                 }
             }
         }
 
-        val transformer = Transformer.Builder(context)
-            .setVideoMimeType(primaryMime)
-            .setAudioMimeType(MimeTypes.AUDIO_AAC)
-            .addListener(listener)
-            .build()
-
-        activeTransformer = transformer
-
         try {
-            transformer.start(composition, outputPath)
+            val transformer = Transformer.Builder(context)
+                .setVideoMimeType(primaryMime)
+                .setAudioMimeType(MimeTypes.AUDIO_AAC)
+                .addListener(listener)
+                .build()
 
-            scope.launch(Dispatchers.Default) {
+            activeTransformer = transformer
+            transformer.start(composition, outputFile.absolutePath)
+
+            // Poll progress safely on Main Looper Thread
+            progressJob?.cancel()
+            progressJob = scope.launch(Dispatchers.Main) {
                 val progressHolder = ProgressHolder()
-                while (_isExporting.value) {
+                while (isExporting && activeTransformer != null) {
                     try {
-                        val state = transformer.getProgress(progressHolder)
+                        val state = activeTransformer?.getProgress(progressHolder)
                         if (state == Transformer.PROGRESS_STATE_AVAILABLE) {
-                            _exportProgress.value = progressHolder.progress.coerceIn(0, 100)
+                            val p = progressHolder.progress.coerceIn(0, 99)
+                            _exportState.value = _exportState.value.copy(
+                                status = ExportStatus.RENDERING,
+                                progressPercentage = p,
+                                statusMessage = "Rendering video... $p%"
+                            )
+                        } else if (state == Transformer.PROGRESS_STATE_WAITING_FOR_AVAILABILITY) {
+                            _exportState.value = _exportState.value.copy(
+                                status = ExportStatus.PREPARING,
+                                statusMessage = "Preparing export..."
+                            )
                         }
-                    } catch (_: Exception) {
-                        // Ignore progress query exceptions during export
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Progress polling exception", e)
                     }
-                    delay(200)
+                    delay(150)
                 }
             }
         } catch (e: Exception) {
-            _isExporting.value = false
-            activeTransformer = null
-            onFatalError(e)
+            Log.e(TAG, "Failed to start transformer", e)
+            _exportState.value = ExportStateSnapshot(
+                status = ExportStatus.FAILED,
+                progressPercentage = 0,
+                statusMessage = "Failed to start rendering: ${e.localizedMessage}",
+                errorMessage = e.localizedMessage
+            )
+            if (outputFile.exists()) {
+                runCatching { outputFile.delete() }
+            }
         }
     }
 
@@ -142,7 +252,7 @@ class VideoExportManager(private val context: Context) {
 
         val itemUri = resolver.insert(collection, contentValues) ?: return null
 
-        try {
+        return try {
             resolver.openOutputStream(itemUri)?.use { outStream ->
                 exportedFile.inputStream().use { inStream ->
                     inStream.copyTo(outStream)
@@ -154,26 +264,17 @@ class VideoExportManager(private val context: Context) {
                 contentValues.put(MediaStore.Video.Media.IS_PENDING, 0)
                 resolver.update(itemUri, contentValues, null, null)
             }
-            return itemUri
+            itemUri
         } catch (e: Exception) {
             e.printStackTrace()
-            // Clean up ghost row on failure
             resolver.delete(itemUri, null, null)
-            return null
+            null
         }
     }
 
-    fun exportComposition(
-        composition: Composition,
-        quality: ExportQuality,
-        outputPath: String,
-        scope: CoroutineScope
-    ) {
-        executeExportWithFallback(
-            composition = composition,
-            outputPath = outputPath,
-            primaryMime = MimeTypes.VIDEO_H265,
-            scope = scope
-        )
+    fun resetState() {
+        if (!isExporting) {
+            _exportState.value = ExportStateSnapshot()
+        }
     }
 }

@@ -267,12 +267,9 @@ fun VideoEditorStandalone(
     val propertyPanelHeight = if (isCompactScreen) 190.dp else 225.dp
     val controlPanelHeight = if (isCompactScreen) 54.dp else 64.dp
 
-    // Export Sheet & Manager State
+    // Export Sheet & Scope State
     var showExportSheet by remember { mutableStateOf(false) }
-    var isExporting by remember { mutableStateOf(false) }
-    var exportProgress by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
-    val exportManager = remember { VideoExportManager(context) }
 
     // Undo / Redo history stacks
     val undoStack = remember { ArrayDeque<VideoProject>() }
@@ -868,77 +865,65 @@ fun VideoEditorStandalone(
     if (showExportSheet) {
         ExportBottomSheet(
             totalDurationMs = project.durationMs,
-            isExporting = isExporting,
-            progress = exportProgress,
             onStartExport = { quality ->
-                isExporting = true
-                val outputFile = File(context.cacheDir, "Swara_Export_${System.currentTimeMillis()}.mp4")
-                
-                val primaryAsset = project.assets.firstOrNull { it.type != AssetType.AUDIO } ?: project.assets.firstOrNull()
-                val canvasVideoEffects = buildCanvasEffects(
-                    canvasSettings = project.canvasSettings,
-                    resolution = quality.toResolution(),
-                    sourceWidth = primaryAsset?.width ?: 0,
-                    sourceHeight = primaryAsset?.height ?: 0
-                )
+                scope.launch(Dispatchers.IO) {
+                    val primaryAsset = project.assets.firstOrNull { it.type != AssetType.AUDIO } ?: project.assets.firstOrNull()
+                    val canvasVideoEffects = buildCanvasEffects(
+                        canvasSettings = project.canvasSettings,
+                        resolution = quality.toResolution(),
+                        sourceWidth = primaryAsset?.width ?: 0,
+                        sourceHeight = primaryAsset?.height ?: 0
+                    )
 
-                val visualItems = visualLayers.map { layer ->
-                    val asset = project.assets.find { it.id == layer.assetId }
-                    val clippingConfig = MediaItem.ClippingConfiguration.Builder()
-                        .setStartPositionMs(layer.startOffsetMs)
-                        .setEndPositionMs(layer.startOffsetMs + layer.durationMs)
-                        .build()
-                    val mediaItem = MediaItem.Builder()
-                        .setUri(asset?.uri ?: Uri.EMPTY)
-                        .setClippingConfiguration(clippingConfig)
-                        .build()
-
-                    val layerGradingEffects = buildGradingPipeline(layer.colorGrading)
-                    val compositingEffect = CompositingGlEffect(layer.chromaKey, layer.mask)
-                    val combinedEffects = layerGradingEffects + compositingEffect + canvasVideoEffects
-
-                    EditedMediaItem.Builder(mediaItem)
-                        .setEffects(Effects(emptyList(), combinedEffects))
-                        .build()
-                }
-
-                val visualSequence = EditedMediaItemSequence.withAudioAndVideoFrom(visualItems)
-                val sequences = mutableListOf(visualSequence)
-
-                val audioLayers = GlobalTimeEngine.getAudioLayers(project)
-                audioLayers.forEach { audioLayer ->
-                    val asset = project.assets.find { it.id == audioLayer.assetId }
-                    if (asset?.uri != null) {
+                    val visualItems = visualLayers.map { layer ->
+                        val asset = project.assets.find { it.id == layer.assetId }
                         val clippingConfig = MediaItem.ClippingConfiguration.Builder()
-                            .setStartPositionMs(audioLayer.startOffsetMs)
-                            .setEndPositionMs(audioLayer.startOffsetMs + audioLayer.durationMs)
+                            .setStartPositionMs(layer.startOffsetMs)
+                            .setEndPositionMs(layer.startOffsetMs + layer.durationMs)
                             .build()
                         val mediaItem = MediaItem.Builder()
-                            .setUri(asset.uri)
+                            .setUri(asset?.uri ?: Uri.EMPTY)
                             .setClippingConfiguration(clippingConfig)
                             .build()
-                        val audioEditedItem = EditedMediaItem.Builder(mediaItem).build()
-                        sequences.add(EditedMediaItemSequence.withAudioAndVideoFrom(listOf(audioEditedItem)))
+
+                        val layerGradingEffects = buildGradingPipeline(layer.colorGrading)
+                        val compositingEffect = CompositingGlEffect(layer.chromaKey, layer.mask)
+                        val combinedEffects = layerGradingEffects + compositingEffect + canvasVideoEffects
+
+                        EditedMediaItem.Builder(mediaItem)
+                            .setEffects(Effects(emptyList(), combinedEffects))
+                            .build()
                     }
-                }
 
-                val composition = Composition.Builder(sequences).build()
+                    val visualSequence = EditedMediaItemSequence.withAudioAndVideoFrom(visualItems)
+                    val sequences = mutableListOf(visualSequence)
 
-                exportManager.exportComposition(
-                    composition = composition,
-                    quality = quality,
-                    outputPath = outputFile.absolutePath,
-                    scope = scope
-                )
-
-                scope.launch {
-                    exportManager.exportProgress.collect { prog ->
-                        exportProgress = prog
-                        if (prog == 100) {
-                            isExporting = false
-                            showExportSheet = false
-                            Toast.makeText(context, "Export complete: ${outputFile.name}", Toast.LENGTH_LONG).show()
+                    val audioLayers = GlobalTimeEngine.getAudioLayers(project)
+                    audioLayers.forEach { audioLayer ->
+                        val asset = project.assets.find { it.id == audioLayer.assetId }
+                        if (asset?.uri != null) {
+                            val clippingConfig = MediaItem.ClippingConfiguration.Builder()
+                                .setStartPositionMs(audioLayer.startOffsetMs)
+                                .setEndPositionMs(audioLayer.startOffsetMs + audioLayer.durationMs)
+                                .build()
+                            val mediaItem = MediaItem.Builder()
+                                .setUri(asset.uri)
+                                .setClippingConfiguration(clippingConfig)
+                                .build()
+                            val audioEditedItem = EditedMediaItem.Builder(mediaItem).build()
+                            sequences.add(EditedMediaItemSequence.withAudioAndVideoFrom(listOf(audioEditedItem)))
                         }
+                    }
+
+                    val composition = Composition.Builder(sequences).build()
+
+                    withContext(Dispatchers.Main) {
+                        VideoExportManager.startExportService(
+                            context = context,
+                            composition = composition,
+                            quality = quality,
+                            scope = scope
+                        )
                     }
                 }
             },
