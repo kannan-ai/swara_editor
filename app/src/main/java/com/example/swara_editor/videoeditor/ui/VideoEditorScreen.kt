@@ -67,6 +67,7 @@ import com.example.swara_editor.videoeditor.models.TransitionType
 import com.example.swara_editor.videoeditor.utils.AudioPlaybackEngine
 import com.example.swara_editor.videoeditor.utils.AutoCaptionGenerator
 import com.example.swara_editor.videoeditor.utils.CompositingGlEffect
+import com.example.swara_editor.videoeditor.utils.ExportValidator
 import com.example.swara_editor.videoeditor.utils.GlobalTimeEngine
 import com.example.swara_editor.videoeditor.utils.SpeedCurveEngine
 import com.example.swara_editor.videoeditor.utils.applyGradingToPlayer
@@ -869,6 +870,14 @@ fun VideoEditorStandalone(
             totalDurationMs = calculatedDurationMs,
             onStartExport = { quality ->
                 scope.launch(Dispatchers.IO) {
+                    val validation = ExportValidator.validateProjectForExport(context, project)
+                    if (!validation.isValid) {
+                        withContext(Dispatchers.Main) {
+                            Toast.makeText(context, validation.errorMessage ?: "Export validation failed.", Toast.LENGTH_LONG).show()
+                        }
+                        return@launch
+                    }
+
                     val primaryAsset = project.assets.firstOrNull { it.type != AssetType.AUDIO } ?: project.assets.firstOrNull()
                     val canvasVideoEffects = buildCanvasEffects(
                         canvasSettings = project.canvasSettings,

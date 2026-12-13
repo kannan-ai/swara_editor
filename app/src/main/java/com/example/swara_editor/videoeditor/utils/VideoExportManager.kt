@@ -129,6 +129,18 @@ object VideoExportManager {
                 progressJob?.cancel()
                 progressJob = null
 
+                if (!outputFile.exists() || outputFile.length() <= 0L) {
+                    Log.e(TAG, "Export completed but output file is missing or 0 bytes!")
+                    activeTransformer = null
+                    _exportState.value = ExportStateSnapshot(
+                        status = ExportStatus.FAILED,
+                        progressPercentage = 0,
+                        statusMessage = "Export failed: Rendered output file is 0-bytes or empty.",
+                        errorMessage = "Empty output file"
+                    )
+                    return
+                }
+
                 _exportState.value = _exportState.value.copy(
                     status = ExportStatus.FINALIZING,
                     progressPercentage = 99,
