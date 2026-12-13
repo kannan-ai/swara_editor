@@ -511,8 +511,11 @@ fun TextOverlayTrackRowScaled(
     overlays: List<TimedTextOverlay>,
     scaleState: TimelineScaleState,
     selectedId: String?,
-    onSelect: (String) -> Unit
+    onSelect: (String) -> Unit,
+    onUpdateTiming: (id: String, newStartMs: Long, newDurationMs: Long) -> Unit = { _, _, _ -> }
 ) {
+    val density = LocalDensity.current.density
+
     Box(modifier = Modifier.fillMaxSize()) {
         overlays.forEach { overlay ->
             val leftOffsetDp = scaleState.msToDp(overlay.startTimeMs)
@@ -525,19 +528,28 @@ fun TextOverlayTrackRowScaled(
                     .width(itemWidthDp)
                     .fillMaxHeight()
                     .clip(RoundedCornerShape(6.dp))
-                    .background(if (isSelected) Color(0xFF673AB7) else Color(0xFF4A148C))
+                    .background(if (isSelected) Color(0xFF7057C4) else Color(0xFF4A148C))
                     .border(
                         width = if (isSelected) 2.dp else 1.dp,
                         color = if (isSelected) Color(0xFFFFCC00) else Color(0xFF9C27B0),
                         shape = RoundedCornerShape(6.dp)
                     )
                     .clickable { onSelect(overlay.id) }
+                    .pointerInput(overlay.id, overlay.startTimeMs, overlay.durationMs) {
+                        detectDragGestures { change, dragAmount ->
+                            change.consume()
+                            val deltaMs = scaleState.pxToMs(dragAmount.x, density)
+                            val newStart = (overlay.startTimeMs + deltaMs).coerceAtLeast(0L)
+                            onUpdateTiming(overlay.id, newStart, overlay.durationMs)
+                        }
+                    }
                     .padding(horizontal = 6.dp),
                 contentAlignment = Alignment.CenterStart
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.padding(horizontal = if (isSelected) 12.dp else 2.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.TextFields,
@@ -556,19 +568,39 @@ fun TextOverlayTrackRowScaled(
                 }
 
                 if (isSelected) {
+                    // Left Trim/Extend Handle
                     Box(
                         modifier = Modifier
                             .align(Alignment.CenterStart)
-                            .width(6.dp)
+                            .width(10.dp)
                             .fillMaxHeight()
                             .background(Color(0xFFFFCC00))
+                            .pointerInput(overlay.id, overlay.startTimeMs, overlay.durationMs) {
+                                detectDragGestures { change, dragAmount ->
+                                    change.consume()
+                                    val deltaMs = scaleState.pxToMs(dragAmount.x, density)
+                                    val newStart = (overlay.startTimeMs + deltaMs).coerceAtLeast(0L)
+                                    val newDuration = (overlay.durationMs - deltaMs).coerceAtLeast(500L)
+                                    onUpdateTiming(overlay.id, newStart, newDuration)
+                                }
+                            }
                     )
+
+                    // Right Extend/Shorten Handle
                     Box(
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
-                            .width(6.dp)
+                            .width(10.dp)
                             .fillMaxHeight()
                             .background(Color(0xFFFFCC00))
+                            .pointerInput(overlay.id, overlay.startTimeMs, overlay.durationMs) {
+                                detectDragGestures { change, dragAmount ->
+                                    change.consume()
+                                    val deltaMs = scaleState.pxToMs(dragAmount.x, density)
+                                    val newDuration = (overlay.durationMs + deltaMs).coerceAtLeast(500L)
+                                    onUpdateTiming(overlay.id, overlay.startTimeMs, newDuration)
+                                }
+                            }
                     )
                 }
             }
@@ -777,6 +809,7 @@ fun ScrollableTimelineStudio(
     onSeekTo: (Long) -> Unit,
     onClipSelect: (String) -> Unit,
     onTransitionClick: (fromLayerId: String, toLayerId: String) -> Unit = { _, _ -> },
+    onUpdateTextOverlayTiming: (id: String, newStartMs: Long, newDurationMs: Long) -> Unit = { _, _, _ -> },
     modifier: Modifier = Modifier
 ) {
     if (project.layers.isEmpty() && project.textOverlays.isEmpty()) return
@@ -918,7 +951,8 @@ fun ScrollableTimelineStudio(
                                     overlays = textOverlays,
                                     scaleState = scaleState,
                                     selectedId = selectedLayerId,
-                                    onSelect = onClipSelect
+                                    onSelect = onClipSelect,
+                                    onUpdateTiming = onUpdateTextOverlayTiming
                                 )
                             }
                         }

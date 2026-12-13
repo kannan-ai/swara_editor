@@ -390,6 +390,26 @@ fun VideoEditorStandalone(
         Toast.makeText(context, "Brightness: ${(factor * 100).toInt()}%", Toast.LENGTH_SHORT).show()
     }
 
+    fun updateTextOverlayTiming(overlayId: String, newStartMs: Long, newDurationMs: Long) {
+        val updatedTextOverlays = project.textOverlays.map { overlay ->
+            if (overlay.id == overlayId) {
+                overlay.copy(
+                    startTimeMs = newStartMs.coerceAtLeast(0L),
+                    durationMs = newDurationMs.coerceAtLeast(500L)
+                )
+            } else overlay
+        }
+
+        val maxEndMs = updatedTextOverlays.maxOfOrNull { it.startTimeMs + it.durationMs } ?: 0L
+        val maxLayersEnd = project.layers.maxOfOrNull { it.startTimeMs + it.durationMs } ?: 0L
+        val newTotalDuration = maxOf(project.durationMs, maxEndMs, maxLayersEnd)
+
+        project = project.copy(
+            textOverlays = updatedTextOverlays,
+            durationMs = newTotalDuration
+        )
+    }
+
     fun addTextOverlay(text: String, style: TextWordArtStyle) {
         saveSnapshot()
         val playheadPos = currentTimeMs
@@ -1199,6 +1219,9 @@ fun VideoEditorStandalone(
                 onTransitionClick = { fromId, toId ->
                     activeTransitionPair = Pair(fromId, toId)
                     activeAction = EditorAction.TRANSITION.name
+                },
+                onUpdateTextOverlayTiming = { id, newStartMs, newDurationMs ->
+                    updateTextOverlayTiming(id, newStartMs, newDurationMs)
                 },
                 modifier = Modifier
                     .fillMaxWidth()
