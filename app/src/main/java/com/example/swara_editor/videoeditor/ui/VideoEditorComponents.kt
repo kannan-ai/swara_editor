@@ -128,14 +128,17 @@ class TimelineScaleState(
     }
 
     fun msToDp(durationMs: Long): Dp {
-        val seconds = durationMs / 1000f
-        return (seconds * dpPerSecond).dp
+        val seconds = (durationMs.coerceAtLeast(0L)) / 1000f
+        val rawDp = seconds * dpPerSecond
+        return rawDp.coerceIn(0f, 15_000f).dp
     }
 
     fun pxToMs(offsetPx: Float, density: Float): Long {
-        val dp = offsetPx / density
-        val seconds = dp / dpPerSecond
-        return (seconds * 1000f).toLong()
+        val validDensity = density.coerceAtLeast(0.1f)
+        val dp = offsetPx / validDensity
+        val validDpPerSec = dpPerSecond.coerceAtLeast(1f)
+        val seconds = dp / validDpPerSec
+        return (seconds * 1000f).toLong().coerceAtLeast(0L)
     }
 }
 
@@ -1081,8 +1084,8 @@ fun TimelineZoomControlBar(
             }
 
             Slider(
-                value = scaleState.dpPerSecond,
-                onValueChange = { scaleState.dpPerSecond = it },
+                value = scaleState.dpPerSecond.coerceIn(scaleState.minDpPerSecond, scaleState.maxDpPerSecond),
+                onValueChange = { scaleState.setScale(it) },
                 valueRange = scaleState.minDpPerSecond..scaleState.maxDpPerSecond,
                 modifier = Modifier.width(140.dp)
             )
