@@ -168,13 +168,14 @@ object VideoExportManager {
                         scope = scope
                     )
                 } else {
-                    Log.e(TAG, "Export failed fatally", exception)
+                    val detailedCause = exception.cause?.localizedMessage ?: exception.localizedMessage ?: "Asset Loader Error"
+                    Log.e(TAG, "Export failed fatally: ErrorCode=${exception.errorCode}, Cause=$detailedCause", exception)
                     activeTransformer = null
                     _exportState.value = ExportStateSnapshot(
                         status = ExportStatus.FAILED,
                         progressPercentage = 0,
-                        statusMessage = "Export failed: ${exception.localizedMessage ?: "Codec Error"}",
-                        errorMessage = exception.localizedMessage ?: "Unknown export error"
+                        statusMessage = "Export failed (${exception.errorCode}): $detailedCause",
+                        errorMessage = detailedCause
                     )
                     if (outputFile.exists()) {
                         runCatching { outputFile.delete() }

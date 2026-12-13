@@ -875,24 +875,51 @@ fun VideoEditorStandalone(
                         sourceHeight = primaryAsset?.height ?: 0
                     )
 
-                    val visualItems = visualLayers.map { layer ->
+                    val visualLayers = GlobalTimeEngine.getVisualLayers(project)
+                    val visualItems = mutableListOf<EditedMediaItem>()
+
+                    visualLayers.forEach { layer ->
                         val asset = project.assets.find { it.id == layer.assetId }
-                        val clippingConfig = MediaItem.ClippingConfiguration.Builder()
-                            .setStartPositionMs(layer.startOffsetMs)
-                            .setEndPositionMs(layer.startOffsetMs + layer.durationMs)
-                            .build()
-                        val mediaItem = MediaItem.Builder()
-                            .setUri(asset?.uri ?: Uri.EMPTY)
-                            .setClippingConfiguration(clippingConfig)
-                            .build()
+                        if (asset != null && MediaProcessor.isUriAccessible(context, asset.uri)) {
+                            val mediaItemBuilder = MediaItem.Builder().setUri(asset.uri)
 
-                        val layerGradingEffects = buildGradingPipeline(layer.colorGrading)
-                        val compositingEffect = CompositingGlEffect(layer.chromaKey, layer.mask)
-                        val combinedEffects = layerGradingEffects + compositingEffect + canvasVideoEffects
+                            val editedItemBuilder = if (asset.type == AssetType.IMAGE) {
+                                EditedMediaItem.Builder(mediaItemBuilder.build())
+                                    .setDurationUs(layer.durationMs.coerceAtLeast(500L) * 1000L)
+                                    .setFrameRate(30)
+                            } else {
+                                val startMs = layer.startOffsetMs.coerceAtLeast(0L)
+                                val endMs = if (asset.durationMs > startMs) {
+                                    (startMs + layer.durationMs).coerceAtMost(asset.durationMs)
+                                } else {
+                                    startMs + layer.durationMs
+                                }
+                                val clippingConfig = MediaItem.ClippingConfiguration.Builder()
+                                    .setStartPositionMs(startMs)
+                                    .setEndPositionMs(endMs.coerceAtLeast(startMs + 100L))
+                                    .build()
+                                mediaItemBuilder.setClippingConfiguration(clippingConfig)
+                                EditedMediaItem.Builder(mediaItemBuilder.build())
+                            }
 
-                        EditedMediaItem.Builder(mediaItem)
-                            .setEffects(Effects(emptyList(), combinedEffects))
-                            .build()
+                            val layerGradingEffects = buildGradingPipeline(layer.colorGrading)
+                            val compositingEffect = CompositingGlEffect(layer.chromaKey, layer.mask)
+                            val combinedEffects = layerGradingEffects + compositingEffect + canvasVideoEffects
+
+                            val editedItem = editedItemBuilder
+                                .setEffects(Effects(emptyList(), combinedEffects))
+                                .build()
+                            visualItems.add(editedItem)
+                        } else {
+                            Log.w("VideoEditorScreen", "Skipping missing or inaccessible asset URI for layer ${layer.id}")
+                        }
+                    }
+
+                    if (visualItems.isEmpty()) {
+                        withContext(Dispatchers.Main) {
+                            Toast.makeText(context, "Cannot export: No accessible video or image assets found!", Toast.LENGTH_LONG).show()
+                        }
+                        return@launch
                     }
 
                     val visualSequence = EditedMediaItemSequence.withAudioAndVideoFrom(visualItems)
@@ -901,10 +928,16 @@ fun VideoEditorStandalone(
                     val audioLayers = GlobalTimeEngine.getAudioLayers(project)
                     audioLayers.forEach { audioLayer ->
                         val asset = project.assets.find { it.id == audioLayer.assetId }
-                        if (asset?.uri != null) {
+                        if (asset != null && MediaProcessor.isUriAccessible(context, asset.uri)) {
+                            val startMs = audioLayer.startOffsetMs.coerceAtLeast(0L)
+                            val endMs = if (asset.durationMs > startMs) {
+                                (startMs + audioLayer.durationMs).coerceAtMost(asset.durationMs)
+                            } else {
+                                startMs + audioLayer.durationMs
+                            }
                             val clippingConfig = MediaItem.ClippingConfiguration.Builder()
-                                .setStartPositionMs(audioLayer.startOffsetMs)
-                                .setEndPositionMs(audioLayer.startOffsetMs + audioLayer.durationMs)
+                                .setStartPositionMs(startMs)
+                                .setEndPositionMs(endMs.coerceAtLeast(startMs + 100L))
                                 .build()
                             val mediaItem = MediaItem.Builder()
                                 .setUri(asset.uri)
@@ -912,6 +945,8 @@ fun VideoEditorStandalone(
                                 .build()
                             val audioEditedItem = EditedMediaItem.Builder(mediaItem).build()
                             sequences.add(EditedMediaItemSequence.withAudioAndVideoFrom(listOf(audioEditedItem)))
+                        } else {
+                            Log.w("VideoEditorScreen", "Skipping missing audio asset URI for layer ${audioLayer.id}")
                         }
                     }
 

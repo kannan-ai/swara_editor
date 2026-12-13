@@ -58,6 +58,15 @@ object VideoExportEngine {
 }
 
 object MediaProcessor {
+    fun isUriAccessible(context: Context, uri: Uri?): Boolean {
+        if (uri == null || uri == Uri.EMPTY) return false
+        return try {
+            context.contentResolver.openInputStream(uri)?.use { true } ?: false
+        } catch (e: Exception) {
+            false
+        }
+    }
+
     fun extractMediaDimensions(context: Context, uri: Uri): Pair<Int, Int> {
         val mimeType = context.contentResolver.getType(uri)
         if (mimeType?.startsWith("image") == true) {
