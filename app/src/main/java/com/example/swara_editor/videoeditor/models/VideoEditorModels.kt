@@ -20,6 +20,13 @@ data class VideoProject(
     val coverUri: Uri? = null
 )
 
+fun VideoProject.getCalculatedTotalDurationMs(): Long {
+    val maxLayersEnd = layers.maxOfOrNull { it.startTimeMs + it.durationMs } ?: 0L
+    val maxTextEnd = textOverlays.maxOfOrNull { it.startTimeMs + it.durationMs } ?: 0L
+    val maxAssetsDuration = assets.maxOfOrNull { it.durationMs } ?: 0L
+    return maxOf(durationMs, maxLayersEnd, maxTextEnd, maxAssetsDuration).coerceAtLeast(1000L)
+}
+
 @Serializable
 data class ProjectAsset(
     val id: String,

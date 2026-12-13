@@ -50,6 +50,7 @@ import com.example.swara_editor.videoeditor.models.CanvasAspectRatio
 import androidx.media3.common.PlaybackParameters
 import com.example.swara_editor.videoeditor.diagnostics.EditorDiagnosticEngine
 import com.example.swara_editor.videoeditor.models.CanvasSettings
+import com.example.swara_editor.videoeditor.models.getCalculatedTotalDurationMs
 import com.example.swara_editor.videoeditor.models.CaptionStyle
 import com.example.swara_editor.videoeditor.models.ChromaKeySettings
 import com.example.swara_editor.videoeditor.models.ClipTransition
@@ -863,8 +864,9 @@ fun VideoEditorStandalone(
     }
 
     if (showExportSheet) {
+        val calculatedDurationMs = project.getCalculatedTotalDurationMs()
         ExportBottomSheet(
-            totalDurationMs = project.durationMs,
+            totalDurationMs = calculatedDurationMs,
             onStartExport = { quality ->
                 scope.launch(Dispatchers.IO) {
                     val primaryAsset = project.assets.firstOrNull { it.type != AssetType.AUDIO } ?: project.assets.firstOrNull()
@@ -878,25 +880,33 @@ fun VideoEditorStandalone(
                     val visualLayers = GlobalTimeEngine.getVisualLayers(project)
                     val visualItems = mutableListOf<EditedMediaItem>()
 
-                    visualLayers.forEach { layer ->
+                    visualLayers.forEachIndexed { index, layer ->
                         val asset = project.assets.find { it.id == layer.assetId }
                         if (asset != null && MediaProcessor.isUriAccessible(context, asset.uri)) {
+                            val effectiveAssetDurationMs = if (asset.durationMs > 0L) asset.durationMs else MediaProcessor.calculateDuration(context, asset.uri).coerceAtLeast(3000L)
+                            val effectiveLayerDurationMs = if (layer.durationMs > 0L) layer.durationMs else effectiveAssetDurationMs.coerceAtLeast(3000L)
+
+                            Log.i("SWARA_EXPORT_AUDIT", "EditedMediaItem [$index]: LayerId=${layer.id}, AssetType=${asset.type}, URI=${asset.uri}, StartTime=${layer.startTimeMs}ms, StartOffset=${layer.startOffsetMs}ms, LayerDuration=${effectiveLayerDurationMs}ms, AssetDuration=${effectiveAssetDurationMs}ms")
+
                             val mediaItemBuilder = MediaItem.Builder().setUri(asset.uri)
 
                             val editedItemBuilder = if (asset.type == AssetType.IMAGE) {
+                                val imageDurationUs = effectiveLayerDurationMs.coerceAtLeast(1000L) * 1000L
                                 EditedMediaItem.Builder(mediaItemBuilder.build())
-                                    .setDurationUs(layer.durationMs.coerceAtLeast(500L) * 1000L)
+                                    .setDurationUs(imageDurationUs)
+                                    .setRemoveAudio(true)
                                     .setFrameRate(30)
                             } else {
                                 val startMs = layer.startOffsetMs.coerceAtLeast(0L)
-                                val endMs = if (asset.durationMs > startMs) {
-                                    (startMs + layer.durationMs).coerceAtMost(asset.durationMs)
+                                val endMs = if (effectiveAssetDurationMs > startMs) {
+                                    (startMs + effectiveLayerDurationMs).coerceAtMost(effectiveAssetDurationMs)
                                 } else {
-                                    startMs + layer.durationMs
-                                }
+                                    startMs + effectiveLayerDurationMs
+                                }.coerceAtLeast(startMs + 500L)
+
                                 val clippingConfig = MediaItem.ClippingConfiguration.Builder()
                                     .setStartPositionMs(startMs)
-                                    .setEndPositionMs(endMs.coerceAtLeast(startMs + 100L))
+                                    .setEndPositionMs(endMs)
                                     .build()
                                 mediaItemBuilder.setClippingConfiguration(clippingConfig)
                                 EditedMediaItem.Builder(mediaItemBuilder.build())
@@ -929,15 +939,19 @@ fun VideoEditorStandalone(
                     audioLayers.forEach { audioLayer ->
                         val asset = project.assets.find { it.id == audioLayer.assetId }
                         if (asset != null && MediaProcessor.isUriAccessible(context, asset.uri)) {
+                            val effectiveAssetDurationMs = if (asset.durationMs > 0L) asset.durationMs else MediaProcessor.calculateDuration(context, asset.uri).coerceAtLeast(1000L)
+                            val effectiveAudioLayerDurationMs = if (audioLayer.durationMs > 0L) audioLayer.durationMs else effectiveAssetDurationMs
+
                             val startMs = audioLayer.startOffsetMs.coerceAtLeast(0L)
-                            val endMs = if (asset.durationMs > startMs) {
-                                (startMs + audioLayer.durationMs).coerceAtMost(asset.durationMs)
+                            val endMs = if (effectiveAssetDurationMs > startMs) {
+                                (startMs + effectiveAudioLayerDurationMs).coerceAtMost(effectiveAssetDurationMs)
                             } else {
-                                startMs + audioLayer.durationMs
-                            }
+                                startMs + effectiveAudioLayerDurationMs
+                            }.coerceAtLeast(startMs + 500L)
+
                             val clippingConfig = MediaItem.ClippingConfiguration.Builder()
                                 .setStartPositionMs(startMs)
-                                .setEndPositionMs(endMs.coerceAtLeast(startMs + 100L))
+                                .setEndPositionMs(endMs)
                                 .build()
                             val mediaItem = MediaItem.Builder()
                                 .setUri(asset.uri)
