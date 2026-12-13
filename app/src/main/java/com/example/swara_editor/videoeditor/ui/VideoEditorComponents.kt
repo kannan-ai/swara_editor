@@ -369,40 +369,85 @@ fun TimelinePlayheadOverlayScaled(
 fun TimelineClipItem(
     layer: VideoLayer,
     project: VideoProject,
+    scaleState: TimelineScaleState,
     isSelected: Boolean,
     onClipClick: () -> Unit,
+    onUpdateTiming: (layerId: String, newStartMs: Long, newDurationMs: Long, newStartOffsetMs: Long) -> Unit = { _, _, _, _ -> },
     modifier: Modifier = Modifier
 ) {
+    val density = LocalDensity.current.density
+    val asset = project.assets.find { it.id == layer.assetId }
+    val isImage = asset?.type == AssetType.IMAGE
+    val maxAssetDuration = asset?.durationMs ?: 30_000L
+
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(6.dp))
             .border(
                 width = if (isSelected) 2.dp else 1.dp,
-                color = if (isSelected) Color(0xFFFFCC00) else Color(0xFF3E3E3E), // Gold/Yellow border when selected
+                color = if (isSelected) Color(0xFFFFCC00) else Color(0xFF3E3E3E),
                 shape = RoundedCornerShape(6.dp)
             )
             .clickable(onClick = onClipClick)
+            .pointerInput(layer.id, layer.startTimeMs, layer.durationMs, layer.startOffsetMs) {
+                detectDragGestures { change, dragAmount ->
+                    change.consume()
+                    val deltaMs = scaleState.pxToMs(dragAmount.x, density)
+                    val newStart = (layer.startTimeMs + deltaMs).coerceAtLeast(0L)
+                    onUpdateTiming(layer.id, newStart, layer.durationMs, layer.startOffsetMs)
+                }
+            }
     ) {
-        // Clip thumbnail image / content
         TimelineLayerContent(layer = layer, project = project, isSelected = isSelected)
 
-        // Trim handles visible only on selection
         if (isSelected) {
-            // Left Trim Handle
+            // Left Trim/Extend Handle
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterStart)
                     .width(10.dp)
                     .fillMaxHeight()
                     .background(Color(0xFFFFCC00))
+                    .pointerInput(layer.id, layer.startTimeMs, layer.durationMs, layer.startOffsetMs) {
+                        detectDragGestures { change, dragAmount ->
+                            change.consume()
+                            val deltaMs = scaleState.pxToMs(dragAmount.x, density)
+                            if (isImage) {
+                                val newStart = (layer.startTimeMs + deltaMs).coerceAtLeast(0L)
+                                val newDuration = (layer.durationMs - deltaMs).coerceAtLeast(500L)
+                                onUpdateTiming(layer.id, newStart, newDuration, 0L)
+                            } else {
+                                val newOffset = (layer.startOffsetMs + deltaMs).coerceIn(0L, maxAssetDuration - 500L)
+                                val offsetDelta = newOffset - layer.startOffsetMs
+                                val newStart = (layer.startTimeMs + offsetDelta).coerceAtLeast(0L)
+                                val newDuration = (layer.durationMs - offsetDelta).coerceAtLeast(500L)
+                                onUpdateTiming(layer.id, newStart, newDuration, newOffset)
+                            }
+                        }
+                    }
             )
-            // Right Trim Handle
+
+            // Right Trim/Extend Handle
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
                     .width(10.dp)
                     .fillMaxHeight()
                     .background(Color(0xFFFFCC00))
+                    .pointerInput(layer.id, layer.startTimeMs, layer.durationMs, layer.startOffsetMs) {
+                        detectDragGestures { change, dragAmount ->
+                            change.consume()
+                            val deltaMs = scaleState.pxToMs(dragAmount.x, density)
+                            if (isImage) {
+                                val newDuration = (layer.durationMs + deltaMs).coerceAtLeast(500L)
+                                onUpdateTiming(layer.id, layer.startTimeMs, newDuration, 0L)
+                            } else {
+                                val maxAllowed = (maxAssetDuration - layer.startOffsetMs).coerceAtLeast(500L)
+                                val newDuration = (layer.durationMs + deltaMs).coerceIn(500L, maxAllowed)
+                                onUpdateTiming(layer.id, layer.startTimeMs, newDuration, layer.startOffsetMs)
+                            }
+                        }
+                    }
             )
         }
     }
@@ -647,15 +692,19 @@ fun AudioTrackRowScaled(
     scaleState: TimelineScaleState,
     selectedId: String?,
     currentTimeMs: Long = 0L,
-    onSelect: (String) -> Unit
+    onSelect: (String) -> Unit,
+    onUpdateTiming: (layerId: String, newStartMs: Long, newDurationMs: Long, newStartOffsetMs: Long) -> Unit = { _, _, _, _ -> }
 ) {
     val context = LocalContext.current
+    val density = LocalDensity.current.density
+
     Box(modifier = Modifier.fillMaxSize()) {
         audioLayers.forEach { layer ->
             val asset = project.assets.find { it.id == layer.assetId }
             val leftOffsetDp = scaleState.msToDp(layer.startTimeMs)
             val itemWidthDp = scaleState.msToDp(layer.durationMs).coerceAtLeast(50.dp)
             val isSelected = layer.id == selectedId
+            val maxAssetDuration = asset?.durationMs ?: 60_000L
 
             val peaks = produceState<List<Float>>(initialValue = emptyList(), asset?.uri) {
                 value = asset?.uri?.let { uri ->
@@ -680,6 +729,14 @@ fun AudioTrackRowScaled(
                         shape = RoundedCornerShape(6.dp)
                     )
                     .clickable { onSelect(layer.id) }
+                    .pointerInput(layer.id, layer.startTimeMs, layer.durationMs, layer.startOffsetMs) {
+                        detectDragGestures { change, dragAmount ->
+                            change.consume()
+                            val deltaMs = scaleState.pxToMs(dragAmount.x, density)
+                            val newStart = (layer.startTimeMs + deltaMs).coerceAtLeast(0L)
+                            onUpdateTiming(layer.id, newStart, layer.durationMs, layer.startOffsetMs)
+                        }
+                    }
                     .padding(horizontal = 4.dp),
                 contentAlignment = Alignment.CenterStart
             ) {
@@ -694,7 +751,7 @@ fun AudioTrackRowScaled(
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.padding(horizontal = 4.dp)
+                    modifier = Modifier.padding(horizontal = if (isSelected) 12.dp else 4.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.MusicNote,
@@ -713,19 +770,42 @@ fun AudioTrackRowScaled(
                 }
 
                 if (isSelected) {
+                    // Left Trim Handle
                     Box(
                         modifier = Modifier
                             .align(Alignment.CenterStart)
-                            .width(6.dp)
+                            .width(8.dp)
                             .fillMaxHeight()
-                            .background(Color(0xFFFFCC00))
+                            .background(Color(0xFF00E5FF))
+                            .pointerInput(layer.id, layer.startTimeMs, layer.durationMs, layer.startOffsetMs) {
+                                detectDragGestures { change, dragAmount ->
+                                    change.consume()
+                                    val deltaMs = scaleState.pxToMs(dragAmount.x, density)
+                                    val newOffset = (layer.startOffsetMs + deltaMs).coerceIn(0L, maxAssetDuration - 500L)
+                                    val offsetDelta = newOffset - layer.startOffsetMs
+                                    val newStart = (layer.startTimeMs + offsetDelta).coerceAtLeast(0L)
+                                    val newDuration = (layer.durationMs - offsetDelta).coerceAtLeast(500L)
+                                    onUpdateTiming(layer.id, newStart, newDuration, newOffset)
+                                }
+                            }
                     )
+
+                    // Right Extend Handle
                     Box(
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
-                            .width(6.dp)
+                            .width(8.dp)
                             .fillMaxHeight()
-                            .background(Color(0xFFFFCC00))
+                            .background(Color(0xFF00E5FF))
+                            .pointerInput(layer.id, layer.startTimeMs, layer.durationMs, layer.startOffsetMs) {
+                                detectDragGestures { change, dragAmount ->
+                                    change.consume()
+                                    val deltaMs = scaleState.pxToMs(dragAmount.x, density)
+                                    val maxAllowed = (maxAssetDuration - layer.startOffsetMs).coerceAtLeast(500L)
+                                    val newDuration = (layer.durationMs + deltaMs).coerceIn(500L, maxAllowed)
+                                    onUpdateTiming(layer.id, layer.startTimeMs, newDuration, layer.startOffsetMs)
+                                }
+                            }
                     )
                 }
             }
@@ -810,6 +890,7 @@ fun ScrollableTimelineStudio(
     onClipSelect: (String) -> Unit,
     onTransitionClick: (fromLayerId: String, toLayerId: String) -> Unit = { _, _ -> },
     onUpdateTextOverlayTiming: (id: String, newStartMs: Long, newDurationMs: Long) -> Unit = { _, _, _ -> },
+    onUpdateLayerTiming: (layerId: String, newStartMs: Long, newDurationMs: Long, newStartOffsetMs: Long) -> Unit = { _, _, _, _ -> },
     modifier: Modifier = Modifier
 ) {
     if (project.layers.isEmpty() && project.textOverlays.isEmpty()) return
@@ -913,8 +994,10 @@ fun ScrollableTimelineStudio(
                                         TimelineClipItem(
                                             layer = layer,
                                             project = project,
+                                            scaleState = scaleState,
                                             isSelected = layer.id == selectedLayerId,
                                             onClipClick = { onClipSelect(layer.id) },
+                                            onUpdateTiming = onUpdateLayerTiming,
                                             modifier = Modifier
                                                 .width(scaleState.msToDp(layer.durationMs))
                                                 .fillMaxHeight()
@@ -971,7 +1054,8 @@ fun ScrollableTimelineStudio(
                                     scaleState = scaleState,
                                     selectedId = selectedLayerId,
                                     currentTimeMs = currentPositionMs,
-                                    onSelect = onClipSelect
+                                    onSelect = onClipSelect,
+                                    onUpdateTiming = onUpdateLayerTiming
                                 )
                             }
                         }

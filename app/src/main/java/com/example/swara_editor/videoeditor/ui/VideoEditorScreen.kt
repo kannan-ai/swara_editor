@@ -410,6 +410,26 @@ fun VideoEditorStandalone(
         )
     }
 
+    fun updateLayerTiming(layerId: String, newStartMs: Long, newDurationMs: Long, newStartOffsetMs: Long) {
+        val updatedLayers = project.layers.map { layer ->
+            if (layer.id == layerId) {
+                layer.copy(
+                    startTimeMs = newStartMs.coerceAtLeast(0L),
+                    durationMs = newDurationMs.coerceAtLeast(500L),
+                    startOffsetMs = newStartOffsetMs.coerceAtLeast(0L)
+                )
+            } else layer
+        }
+
+        val maxLayersEnd = updatedLayers.maxOfOrNull { it.startTimeMs + it.durationMs } ?: 0L
+        val maxTextEnd = project.textOverlays.maxOfOrNull { it.startTimeMs + it.durationMs } ?: 0L
+
+        project = project.copy(
+            layers = updatedLayers,
+            durationMs = maxOf(project.durationMs, maxLayersEnd, maxTextEnd)
+        )
+    }
+
     fun addTextOverlay(text: String, style: TextWordArtStyle) {
         saveSnapshot()
         val playheadPos = currentTimeMs
@@ -1222,6 +1242,9 @@ fun VideoEditorStandalone(
                 },
                 onUpdateTextOverlayTiming = { id, newStartMs, newDurationMs ->
                     updateTextOverlayTiming(id, newStartMs, newDurationMs)
+                },
+                onUpdateLayerTiming = { id, newStartMs, newDurationMs, newStartOffsetMs ->
+                    updateLayerTiming(id, newStartMs, newDurationMs, newStartOffsetMs)
                 },
                 modifier = Modifier
                     .fillMaxWidth()
